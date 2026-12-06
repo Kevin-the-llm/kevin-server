@@ -1,0 +1,187 @@
+"""spec.py -- what an errand is, checked in plain Python.
+
+The chat model fills in a form (the arguments of create_errand). This file
+decides whether the form is a real errand. A form that does not pass is
+REFUSED with a reason the model can say to the person -- it is never
+"repaired" into a guess.
+
+An errand:
+
+    kind      what to watch, or "remind"
+    params    the details, different for every kind (see KINDS)
+    every     how often to look, in minutes
+    until     when it stops, ISO date-time; at most MAX_DAYS from now
+    note      one short line the person will see when it fires
+"""
+import datetime as dt
+import re
+
+MAX_LIVE = 20            # live errands per person
+MAX_DAYS = 90            # no errand lives longer
+DEFAULT_DAYS = 30
+MIN_WEB_EVERY = 60       # minutes: a web page is looked at once an hour at most
+MIN_EVERY = 15           # minutes: everything else
+MAX_NOTE = 200
+
+
+class Invalid(ValueError):
+    """The form is not an errand. The message is safe to show."""
+
+
+def _text(v, name, limit=200):
+    if not isinstance(v, str) or not v.strip():
+        raise Invalid("'%s' is missing." % name)
+    v = " ".join(v.split())
+    if len(v) > limit:
+        raise Invalid("'%s' is too long (limit %d)." % (name, limit))
+    return v
+
+
+def _number(v, name, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise Invalid("'%s' must be a number." % name)
+    try:
+        n = float(v)
+    except ValueError:
+        raise Invalid("'%s' must be a number." % name) from None
+    if not lo <= n <= hi:
+        raise Invalid("'%s' must be between %s and %s." % (name, lo, hi))
+    return n
+
+
+def _choice(v, name, options):
+    if v not in options:
+        raise Invalid("'%s' must be one of: %s." % (name, ", ".join(options)))
+    return v
+
+
+def _url(v):
+    v = _text(v, "url", 500)
+    if not re.match(r"https?://[^\s/]+", v):
+        raise Invalid("'url' must start with http:// or https://.")
+    return v
+
+
+def _when(v, name, now):
+    """An aware datetime from an ISO string. A time with no zone is local to
+    the server, which is the house."""
+    if not isinstance(v, str):
+        raise Invalid("'%s' must be a date and time, like 2026-12-01T17:00." % name)
+    try:
+        t = dt.datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise Invalid("'%s' must be a date and time, like 2026-12-01T17:00."
+                      % name) from None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=now.tzinfo)
+    return t
+
+
+def _page_changed(p, now):
+    return {"url": _url(p.get("url"))}
+
+
+def _number_crosses(p, now):
+    return {"url": _url(p.get("url")),
+            # Words on the page that come right before the number, e.g. "Price".
+            "label": _text(p.get("label"), "label", 60),
+            "direction": _choice(p.get("direction"), "direction",
+                                 ("above", "below")),
+            "threshold": _number(p.get("threshold"), "threshold", -1e12, 1e12)}
+
+
+def _weather(p, now):
+    what = _choice(p.get("what"), "what",
+                   ("rain_chance_at_least", "temp_below", "temp_above"))
+    limits = (0, 100) if what == "rain_chance_at_least" else (-80, 140)
+    return {"what": what,
+            "value": _number(p.get("value"), "value", *limits),
+            "within_days": int(_number(p.get("within_days", 2), "within_days",
+                                       1, 7))}
+
+
+def _calendar_soon(p, now):
+    return {"within_hours": int(_number(p.get("within_hours", 24),
+                                        "within_hours", 1, 168))}
+
+
+def _remind(p, now):
+    at = _when(p.get("at"), "at", now)
+    if at <= now:
+        raise Invalid("'at' is in the past.")
+    return {"at": at.isoformat(timespec="minutes"),
+            "text": _text(p.get("text"), "text", MAX_NOTE)}
+
+
+# kind -> (check its params, does it read a web page the person named?)
+KINDS = {
+    "page_changed": (_page_changed, True),
+    "number_crosses": (_number_crosses, True),
+    "weather": (_weather, False),
+    "calendar_soon": (_calendar_soon, False),
+    "remind": (_remind, False),
+}
+
+
+def validate(form, now=None):
+    """A clean errand dict from the model's form, or Invalid."""
+    now = now or dt.datetime.now().astimezone()
+    if not isinstance(form, dict):
+        raise Invalid("The errand is not a form.")
+    kind = form.get("kind")
+    if kind not in KINDS:
+        raise Invalid("I do not know that kind of errand. I can do: %s."
+                      % ", ".join(sorted(KINDS)))
+    check, web = KINDS[kind]
+    params = form.get("params")
+    if not isinstance(params, dict):
+        raise Invalid("'params' is missing.")
+    params = check(params, now)
+
+    if kind == "remind":
+        every = 0
+        until = _when(params["at"], "at", now)
+    else:
+        floor = MIN_WEB_EVERY if web else MIN_EVERY
+        every = int(_number(form.get("every", floor), "every", 1, 7 * 24 * 60))
+        every = max(every, floor)           # asking for faster is not an error
+        if form.get("until"):
+            until = _when(form["until"], "until", now)
+        else:
+            until = now + dt.timedelta(days=DEFAULT_DAYS)
+        if until <= now:
+            raise Invalid("'until' is in the past.")
+    if until > now + dt.timedelta(days=MAX_DAYS):
+        raise Invalid("An errand can run for %d days at most." % MAX_DAYS)
+
+    note = form.get("note") or ""
+    if not isinstance(note, str):
+        raise Invalid("'note' must be text.")
+    note = " ".join(note.split())[:MAX_NOTE]
+    return {"kind": kind, "params": params, "every": every,
+            "until": until.isoformat(timespec="minutes"), "note": note}
+
+
+def describe(e):
+    """One plain sentence a person can check: what the errand will do."""
+    p, k = e["params"], e["kind"]
+    if k == "remind":
+        return "Remind you at %s: %s" % (p["at"].replace("T", " ")[:16], p["text"])
+    what = {
+        "page_changed": lambda: "tell you when this page changes: %s" % p["url"],
+        "number_crosses": lambda: "tell you when \"%s\" on %s goes %s %g" % (
+            p["label"], p["url"], p["direction"], p["threshold"]),
+        "weather": lambda: "tell you when the forecast for the next %d day(s) "
+                           "shows %s" % (p["within_days"], {
+                               "rain_chance_at_least": "a rain chance of %g%% or more",
+                               "temp_below": "a temperature below %g",
+                               "temp_above": "a temperature above %g",
+                           }[p["what"]] % p["value"]),
+        "calendar_soon": lambda: "tell you about events on Kevin's "
+                                 "calendar %d hour(s) before they start"
+                                 % p["within_hours"],
+    }[k]()
+    hours = e["every"] / 60
+    how = ("every %d minutes" % e["every"] if e["every"] < 60 else
+           "every hour" if hours == 1 else "every %g hours" % hours)
+    return "Look %s and %s. It stops on %s." % (how, what, e["until"][:10])

@@ -60,7 +60,7 @@ READER_DESC = {
     "list_memories": (
         "Facts this household asked the assistant to remember: codes, "
         "colours, routines, preferences, where things are, who likes what. "
-        "Call this FIRST for any question about the home or the family that "
+        "Call this FIRST for any question about the home or the household that "
         "you cannot answer from the device states. Read-only."),
     "save_memory": (
         "Call this when the user asks you to remember, save or note "

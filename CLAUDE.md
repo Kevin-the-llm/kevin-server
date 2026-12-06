@@ -1,4 +1,3 @@
-<!-- BEGIN master CLAUDE.md: synced from JacobFrericks/shared-workflows. Edit it there; changes here are overwritten. -->
 ## Clarify before acting
 
 Ask clarifying questions until you are at least 90% confident you understand both the request and the intended approach before doing substantive work. When the ask or the plan is ambiguous, surface the ambiguity and ask rather than guessing. Prefer a quick question over building the wrong thing.
@@ -16,4 +15,3 @@ Write code for a human reviewer reading the PR top to bottom. Readability beats 
 - Comments say why, not what. Keep them to 2 lines, 3 at most. Reasoning goes in the commit message.
 - No floating divider comments, like a blank line, a one-line `# section` comment, then more blank lines.
 - When a reviewer or tool suggests a dense rewrite, keep the plain version.
-<!-- END master CLAUDE.md -->

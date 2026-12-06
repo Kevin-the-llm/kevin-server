@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Tests for the quick asks (errand-runner/quick.py). No network.
+
+Run: python3 tests/test_errand_quick.py
+"""
+import os
+import sys
+import json
+import socket
+import unittest
+import urllib.error
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
+
+import ha  # noqa: E402
+import quick  # noqa: E402
+
+SKY = {"sky": "cloudy", "text": "Mostly Cloudy", "temp": 54, "unit": "F",
+       "rain_chance": 20, "day": True}
+
+
+class Fake(unittest.TestCase):
+    """Home Assistant's built-in agent, stood in by a table of sentences."""
+    AGENT = {
+        "turn on the tv": ("Turned on the TV", "action_done", []),
+        "is the office light on": ("No, off", "query_answer", []),
+        "turn off all the lights": ("Turned off the lights", "action_done",
+                                    [{"id": "light.garage_floodlight"}]),
+        "add milk to the shopping list": ("Added milk", "action_done", []),
+        "turn on the kitchen lights": (
+            "Sorry, I am not aware of any area called kitchen", "error", []),
+    }
+
+    def setUp(self):
+        self.sent = []
+        self._old = ha.assist
+
+        def assist(t):
+            self.sent.append(t)
+            return self.AGENT.get(t, ("Sorry, I couldn't understand that",
+                                      "error", []))
+        ha.assist = assist
+
+    def tearDown(self):
+        ha.assist = self._old
+
+    def ask(self, text, sky=SKY):
+        return quick.answer(text, lambda: sky)
+
+
+class Weather(Fake):
+    def test_easy_weather_asks_are_answered(self):
+        for text in ("What's the weather?", "what is the weather like today",
+                     "Hey Kevin, how's the weather outside?", "weather",
+                     "Is it going to rain today?", "Will it rain?",
+                     "how cold is it outside", "Do I need a jacket?",
+                     "Kevin, what's the temperature right now please"):
+            got = self.ask(text)
+            self.assertIsNotNone(got, text)
+            self.assertEqual(got["kind"], "weather")
+        self.assertEqual(self.sent, [])
+
+    def test_the_answer_is_one_short_sentence(self):
+        self.assertEqual(self.ask("weather")["text"],
+                         "It is 54°F and mostly cloudy. The chance of rain is 20%.")
+        dry = dict(SKY, rain_chance=0, text="Sunny", temp=70)
+        self.assertEqual(self.ask("weather", dry)["text"], "It is 70°F and sunny.")
+
+    def test_other_days_and_places_go_to_the_model(self):
+        for text in ("what's the weather tomorrow", "will it rain this weekend",
+                     "what's the weather in Chicago", "weather on Saturday",
+                     "is it going to rain tonight",
+                     "why is the weather so cold this year"):
+            self.assertIsNone(self.ask(text), text)
+
+    def test_no_forecast_goes_to_the_model(self):
+        self.assertIsNone(self.ask("weather", None))
+
+
+class House(Fake):
+    def test_what_home_assistant_does_is_answered(self):
+        got = self.ask("Hey Kevin, turn on the TV please")
+        self.assertEqual(got, {"text": "Turned on the TV", "kind": "home",
+                               "detail": "turn on the tv", "changed": True})
+        self.assertEqual(self.sent, ["turn on the tv"])
+        self.assertEqual(self.ask("add milk to the shopping list")["text"],
+                         "Added milk")
+
+    def test_a_question_is_answered_and_changes_nothing(self):
+        got = self.ask("Is the office light on?")
+        self.assertEqual((got["text"], got["changed"]), ("No, off", False))
+
+    def test_what_it_does_not_understand_goes_to_the_model(self):
+        for text in ("write me a poem", "turn on the kitchen lights",
+                     "make it bright in here"):
+            self.assertIsNone(self.ask(text), text)
+
+    def test_a_partly_done_ask_goes_to_the_model(self):
+        # Some lights did not answer: the model can say which, or try again.
+        self.assertIsNone(self.ask("turn off all the lights"))
+
+    def test_weather_never_goes_to_home_assistant(self):
+        self.ask("what's the weather")
+        self.assertEqual(self.sent, [])
+
+    def test_weather_and_later_never_go_to_home_assistant(self):
+        # Its agent skips words it has no slot for, and would answer these
+        # for NOW. Reminders and errands are the model's job.
+        for text in ("what's the weather tomorrow", "will it snow this weekend",
+                     "forecast", "turn on the tv at 5", "turn off the lights in 10 minutes",
+                     "turn on the tv tomorrow", "remind me to start the dishwasher",
+                     "turn on the porch light every evening",
+                     "turn off the tv when the show ends",
+                     # Found in review: number words, "for", times of day,
+                     # and "don't".
+                     "turn on the tv at five", "turn off the lights in ten minutes",
+                     "turn on the fan for 30 minutes", "turn on the lights at sunset",
+                     "turn on the porch light at night", "turn off the tv at noon",
+                     "dont turn off the tv", "do not turn on the lights",
+                     "never turn off the basement tv", "set a timer for five minutes",
+                     "turn on the tv for a while", "turn off the lights in half an hour"):
+            self.assertIsNone(self.ask(text), text)
+        self.assertEqual(self.sent, [])
+
+    def test_an_empty_or_long_ask_is_not_sent(self):
+        self.assertIsNone(self.ask("   "))
+        self.assertIsNone(self.ask("turn on the tv " * 20))
+        self.assertEqual(self.sent, [])
+
+    def test_home_assistant_trouble_goes_to_the_model(self):
+        def down(t):
+            raise ha.Unavailable("no")
+        ha.assist = down
+        self.assertIsNone(self.ask("turn on the tv"))
+
+    def test_an_empty_answer_goes_to_the_model(self):
+        ha.assist = lambda t: ("", "action_done", [])
+        self.assertIsNone(self.ask("turn on the tv"))
+
+
+class Agent(unittest.TestCase):
+    """ha.assist: what it sends, how it reads the answer, and the two ways
+    it fails: never sent (the model may try), or sent but late (it must not)."""
+
+    def setUp(self):
+        self.sent = []
+        self._old = ha.urllib.request.urlopen, ha.URL, ha.TOKEN
+        ha.URL, ha.TOKEN = "http://ha", "t"
+
+    def tearDown(self):
+        ha.urllib.request.urlopen, ha.URL, ha.TOKEN = self._old
+
+    def answer_with(self, body=None, fail=None):
+        test = self
+
+        class R:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return body
+
+        def urlopen(req, timeout):
+            test.sent.append((req.full_url, json.loads(req.data), timeout))
+            if fail:
+                raise fail
+            return R()
+        ha.urllib.request.urlopen = urlopen
+
+    def test_it_asks_the_built_in_agent_by_name(self):
+        self.answer_with(json.dumps({"response": {
+            "response_type": "action_done",
+            "speech": {"plain": {"speech": " Turned on the TV "}},
+            "data": {"success": [{"id": "media_player.tv"}], "failed": []}}}).encode())
+        self.assertEqual(ha.assist("turn on the tv"),
+                         ("Turned on the TV", "action_done", []))
+        # Named, so an AI agent that may be the default is never used.
+        self.assertEqual(self.sent, [(
+            "http://ha/api/conversation/process",
+            {"text": "turn on the tv", "language": "en",
+             "agent_id": "conversation.home_assistant"}, ha.ASSIST_WAIT)])
+
+    def test_an_odd_answer_is_read_safely(self):
+        for body in (b"", b"{}", b'{"response": {}}', b'{"response": {"speech": {}}}',
+                     b"null"):
+            self.answer_with(body)
+            said, kind, failed = ha.assist("x")
+            self.assertEqual((said, failed), ("", []), body)
+            self.assertIsNone(quick.house("x"))
+
+    def test_not_sent_is_unavailable_and_the_model_may_try(self):
+        self.answer_with(fail=urllib.error.URLError(socket.timeout("connect")))
+        with self.assertRaises(ha.Unavailable) as e:
+            ha.assist("turn on the tv")
+        self.assertNotIsInstance(e.exception, ha.Late)
+        self.assertIsNone(quick.answer("turn on the tv", lambda: None))
+
+    def test_sent_but_late_is_handled_so_it_never_runs_twice(self):
+        for fail in (socket.timeout("read"), ConnectionResetError("reset")):
+            self.answer_with(fail=fail)
+            with self.assertRaises(ha.Late):
+                ha.assist("add milk to the shopping list")
+            got = quick.answer("add milk to the shopping list", lambda: None)
+            self.assertEqual((got["kind"], got["changed"]), ("home", True))
+            self.assertIn("slow", got["text"])
+        self.answer_with(b"not json")
+        with self.assertRaises(ha.Late):
+            ha.assist("x")
+
+    def test_the_app_waits_longer_than_this(self):
+        # The app gives the door 15 seconds (lib/api.dart quickPatience); a
+        # connect and a read of 5 each fit, so the app never gives up first.
+        self.assertLessEqual(ha.ASSIST_WAIT * 2, 15 - 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
