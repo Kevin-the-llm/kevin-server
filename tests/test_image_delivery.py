@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Tests for how image-mcp sizes pictures and hands them back.
+
+Run: python3 tests/test_image_delivery.py
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from image_server_stub import load_server  # noqa: E402
+
+
+class Delivery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = load_server()
+
+    def test_pictures_have_the_shape_of_a_letter_page(self):
+        width, height = self.server._size("tall")
+        self.assertAlmostEqual(width / height, 8.5 / 11, delta=0.005)
+        self.assertEqual(self.server._size("wide"), (height, width))
+        self.assertEqual(self.server._size(""), (width, height))
+        self.assertEqual(self.server._size("panorama"), (width, height))
+        for shape in self.server.SHAPES.values():
+            self.assertEqual(shape[0] % 16, 0)
+            self.assertEqual(shape[1] % 16, 0)
+            self.assertLessEqual(shape[0] * shape[1], 1024 * 1024)
+
+    def test_the_reply_is_text_then_every_picture(self):
+        reply = self.server._deliver([b"a", b"b", b"c"])
+        self.assertIsInstance(reply[0], str)
+        self.assertIn("3 images", reply[0])
+        self.assertEqual([image.data for image in reply[1:]], [b"a", b"b", b"c"])
+
+    def test_pictures_travel_as_jpeg(self):
+        # Four PNGs in one reply are over LibreChat's 5 MiB line limit.
+        reply = self.server._deliver([b"a"])
+        self.assertIn("This image", reply[0])
+        self.assertEqual(reply[1].format, "jpeg")
+
+    def test_a_seed_below_zero_is_random(self):
+        self.assertEqual(self.server._random_seed(7), 7)
+        for missing in (-1, "x", None):
+            self.assertGreaterEqual(self.server._random_seed(missing), 0)
+
+
+class Workflow(unittest.TestCase):
+    def test_every_link_points_at_a_real_node(self):
+        server = load_server()
+        for workflow in (server._build_workflow("a cat", 880, 1136, 1, 4),
+                         server._edit_workflow("a blue hat", "edits/x.png", 1, 2)):
+            for key, node in workflow.items():
+                for value in node["inputs"].values():
+                    if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str):
+                        self.assertIn(value[0], workflow, "node %s points at %s" % (key, value[0]))
+
+    def test_the_model_and_its_text_encoder_match(self):
+        # A 9B model with the 4B encoder fails, or draws noise.
+        server = load_server()
+        workflow = server._build_workflow("a cat", 880, 1136, 1, 4)
+        self.assertEqual(workflow["1"]["inputs"]["unet_name"], "flux-2-klein-9b.safetensors")
+        self.assertEqual(workflow["2"]["inputs"]["clip_name"], "qwen_3_8b.safetensors")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
