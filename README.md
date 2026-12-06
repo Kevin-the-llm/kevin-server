@@ -15,6 +15,7 @@ building the services themselves.
 | Folder | What it does | Port |
 | --- | --- | --- |
 | `errand-runner` | Errands ("tell me when..."), daily nudges, Home Assistant to-dos and calendar, quick house commands, weather, music, maps, the app finder, timers and alarms, speech in and out | 9500 (MCP), 9501 (app API) |
+| `home-guard` | Passes Home Assistant's own MCP tools to the chat, with the to-do tools kept for owners | 9810 |
 | `image-mcp` | Pictures, picture edits and short videos with ComfyUI | 9300 |
 | `memory-mcp` | Facts the household asks Kevin to remember | 9400 |
 | `kiwix-mcp` | Wikipedia answers from an offline Kiwix copy | 9600 |
@@ -79,6 +80,14 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `MCP_READER` | `1` runs a read-only copy that lists household memories |
 | `TOOL_DESC_FILE` | Optional: your own wording for the tool descriptions |
 
+### home-guard
+
+| Variable | Meaning |
+| --- | --- |
+| `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
+| `HA_MCP_URL`, `HA_TOKEN` | Home Assistant's MCP server (`/api/mcp`) and a long-lived token |
+| `HOME_OWNERS` | Comma-separated person keys who get the to-do tools |
+
 ### kiwix-mcp
 
 | Variable | Meaning |
@@ -98,7 +107,7 @@ their settings when they start.
 
 ## Images and releases
 
-`scripts/build-images.sh VERSION` builds all four images. Pushing a tag like
+`scripts/build-images.sh VERSION` builds all five images. Pushing a tag like
 `v1.2.0` runs the release workflow, which tests and then publishes
 `ghcr.io/kevin-the-llm/<service>:1.2.0`. Deployments pin a version. No
 `latest` tag is published.
