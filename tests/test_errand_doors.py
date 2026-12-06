@@ -1,0 +1,208 @@
+"""The errand runner's two app doors: the voice door lets any signed-in
+account in; every other door is for errand owners only. mcp is stood in by a
+fake, so the server module loads in CI."""
+import json
+import os
+import sys
+import time
+import types
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
+os.environ.update(ERRAND_OWNERS="owner-one,owner-two", CHAT_URL="http://chat",
+                  ERRAND_DB=os.path.join(os.environ.get("TMPDIR", "/tmp"), "doors-test.db"))
+
+
+class _MCP:
+    def __init__(self, *a, **k):
+        pass
+
+    def tool(self, *a, **k):
+        return lambda f: f
+
+    def custom_route(self, *a, **k):
+        return lambda f: f
+
+
+fake = types.ModuleType("mcp.server.mcpserver")
+fake.MCPServer, fake.Context = _MCP, object
+for name in ("mcp", "mcp.server"):
+    sys.modules.setdefault(name, types.ModuleType(name))
+sys.modules["mcp.server.mcpserver"] = fake
+
+import server  # noqa: E402
+
+
+class Doors(unittest.TestCase):
+    def setUp(self):
+        server._logins.clear()
+        now = time.time()
+        server._logins.update({"t-guest": ("guest", now), "t-owner": ("owner-one", now)})
+
+    def test_the_guest_account_gets_the_voice_door_only(self):
+        self.assertEqual(server.app_account("t-guest"), "guest")
+        self.assertIsNone(server.app_owner("t-guest"))
+
+    def test_an_owner_gets_both(self):
+        self.assertEqual(server.app_account("t-owner"), "owner-one")
+        self.assertEqual(server.app_owner("t-owner"), "owner-one")
+
+    def test_no_login_gets_nothing(self):
+        self.assertIsNone(server.app_account(""))
+        self.assertIsNone(server.app_owner(None))
+
+
+
+class Routes(unittest.TestCase):
+    """Each door, over real HTTP, with a guest login and an owner login."""
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+        cls.voices_said = []
+        # Put back in tearDownClass: other test files use the real ones.
+        cls.real = (server.voice.say, server.voice.hear, server.store.log)
+        server.voice.say = lambda text, voice=None: (
+            cls.voices_said.append(voice) or ("audio/wav", b"RIFF-fake"))
+        server.voice.hear = lambda audio: "hello"
+        server.store.log = lambda *a, **k: None
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Api)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        server.voice.say, server.voice.hear, server.store.log = cls.real
+
+    def setUp(self):
+        now = time.time()
+        server._logins.update({"t-guest": ("guest", now), "t-owner": ("owner-one", now)})
+
+    def call(self, method, path, token, body=b"{}", length=None):
+        import http.client
+        c = http.client.HTTPConnection(self.base[7:], timeout=5)
+        h = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        if length is not None:
+            c.putrequest(method, path)
+            for k, v in h.items():
+                c.putheader(k, v)
+            c.putheader("Content-Length", str(length))
+            c.endheaders()
+        else:
+            c.request(method, path, body=body if method == "POST" else None, headers=h)
+        r = c.getresponse()
+        out = (r.status, r.read())
+        c.close()
+        return out
+
+    def test_the_guest_account_gets_the_voice_doors(self):
+        self.assertEqual(self.call("POST", "/api/voice/tts", "t-guest", b'{"text":"hi"}')[0], 200)
+        status, raw = self.call("POST", "/api/voice/stt", "t-guest", b"RIFFsound")
+        self.assertEqual((status, json.loads(raw)), (200, {"text": "hello"}))
+
+    def test_the_guest_account_gets_no_other_door(self):
+        for method, path in (("GET", "/api/errands"), ("GET", "/api/approvals"),
+                             ("GET", "/api/activity"),
+                             ("POST", "/api/mutes"), ("POST", "/api/approvals/a0123456789"),
+                             ("GET", "/api/quiet"), ("POST", "/api/quiet"),
+                             ("GET", "/api/place"), ("POST", "/api/place"),
+                             ("POST", "/api/activity/1/undo")):
+            self.assertEqual(self.call(method, path, "t-guest")[0], 401, path)
+
+    def test_the_old_private_doors_are_gone(self):
+        for method, path in (("GET", "/api/voices"), ("POST", "/api/voices/enroll"),
+                             ("GET", "/api/birthday"), ("GET", "/api/sources/5")):
+            self.assertIn(self.call(method, path, "t-owner")[0], (400, 404), path)
+
+    def test_an_owner_sets_and_resets_their_own_quiet_hours(self):
+        server.store.init()
+        self.call("POST", "/api/quiet", "t-owner", b'{"reset": true}')
+        status, raw = self.call("GET", "/api/quiet", "t-owner")
+        self.assertEqual((status, json.loads(raw)["own"]), (200, False))
+        status, raw = self.call("POST", "/api/quiet", "t-owner", b'{"from": 21, "to": 8}')
+        self.assertEqual((status, json.loads(raw)), (200, {"from": 21, "to": 8, "own": True}))
+        self.assertEqual(json.loads(self.call("GET", "/api/quiet", "t-owner")[1])["from"], 21)
+        status, raw = self.call("POST", "/api/quiet", "t-owner", b'{"reset": true}')
+        self.assertEqual((status, json.loads(raw)["own"]), (200, False))
+
+    def test_any_account_picks_kevins_voice(self):
+        server.store.init()
+        status, raw = self.call("GET", "/api/voice/choice", "t-guest")
+        got = json.loads(raw)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(got["choices"]), 4)
+        status, raw = self.call("POST", "/api/voice/choice", "t-guest",
+                                b'{"voice": "en_US-amy-medium"}')
+        self.assertEqual((status, json.loads(raw)["voice"]), (200, "en_US-amy-medium"))
+        self.assertEqual(server.account_voice("guest"), "en_US-amy-medium")
+        self.assertEqual(server.account_voice("owner-one"), server.voice.DEFAULT_VOICE)
+        self.call("POST", "/api/voice/tts", "t-guest", b'{"text": "hi"}')
+        self.assertEqual(self.voices_said[-1], "en_US-amy-medium")      # its own voice
+        self.call("POST", "/api/voice/tts", "t-guest",
+                  b'{"text": "hi", "voice": "en_US-ryan-medium"}')       # a listen
+        self.assertEqual(self.voices_said[-1], "en_US-ryan-medium")
+        for bad in (b'{"voice": "en_GB-x"}', b'{"voice": 3}', b'{}', b'{"voice": ["a"]}',
+                    b'{"voice": {"a": 1}}'):
+            self.assertEqual(self.call("POST", "/api/voice/choice", "t-guest", bad)[0], 400)
+        for bad in (b'{"text": "hi", "voice": ["a"]}', b'{"text": "hi", "voice": {"a": 1}}'):
+            self.assertEqual(self.call("POST", "/api/voice/tts", "t-guest", bad)[0], 400)
+        long_text = json.dumps({"text": "\u00e9" * 2000}).encode()     # over 4 KB as JSON
+        self.assertEqual(self.call("POST", "/api/voice/tts", "t-guest", long_text)[0], 200)
+        self.assertEqual(self.call("GET", "/api/voice/choice", "nobody")[0], 401)
+
+    def test_an_owner_sets_and_resets_their_weather_place(self):
+        server.store.init()
+        self.call("POST", "/api/place", "t-owner", b'{"reset": true}')
+        self.assertEqual(json.loads(self.call("GET", "/api/place", "t-owner")[1]),
+                         {"zip": None, "own": False})
+        status, raw = self.call("POST", "/api/place", "t-owner", b'{"zip": "80202"}')
+        self.assertEqual((status, json.loads(raw)), (200, {"zip": "80202", "own": True}))
+        self.assertEqual(server.store.place("owner-one")["zip"], "80202")
+        self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": "1234"}')[0], 400)
+        self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": 80202}')[0], 400)
+        self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": "00000"}')[0], 404)
+        self.assertEqual(json.loads(self.call("POST", "/api/place", "t-owner",
+                                              b'{"reset": true}')[1])["own"], False)
+
+    def test_wrong_quiet_hours_are_refused(self):
+        for body in (b'{"from": 24, "to": 7}', b'{"from": -1, "to": 7}', b'{"from": "22", "to": 7}',
+                     b'{"from": true, "to": 7}', b'{"to": 7}', b'{"reset": false}', b'{}'):
+            self.assertEqual(self.call("POST", "/api/quiet", "t-owner", body)[0], 400, body)
+
+    def test_every_account_may_ask_its_role(self):
+        status, raw = self.call("GET", "/api/voice/role", "t-guest")
+        self.assertEqual((status, json.loads(raw)), (200, {"parent": False}))
+        status, raw = self.call("GET", "/api/voice/role", "t-owner")
+        self.assertEqual((status, json.loads(raw)), (200, {"parent": True}))
+        self.assertEqual(self.call("GET", "/api/voice/role", "nobody")[0], 401)
+
+    def test_quick_asks_are_for_owners_and_never_sign_a_guest_out(self):
+        real = server.quick.answer
+        server.quick.answer = lambda text, now: (
+            {"text": "Done.", "kind": "home", "detail": text, "changed": True} if text == "office lights on" else None)
+        try:
+            ask = b'{"text": "office lights on"}'
+            status, raw = self.call("POST", "/api/quick", "t-owner", ask)
+            self.assertEqual((status, json.loads(raw)), (200, {
+                "handled": True, "text": "Done.", "kind": "home"}))
+            status, raw = self.call("POST", "/api/quick", "t-owner", b'{"text": "a poem"}')
+            self.assertEqual((status, json.loads(raw)), (200, {"handled": False}))
+            for body in (b'{"text": 5}', b"[1]", b"not json"):
+                self.assertEqual(self.call("POST", "/api/quick", "t-owner", body)[0], 200)
+            status, raw = self.call("POST", "/api/quick", "t-guest", ask)
+            self.assertEqual((status, json.loads(raw)), (200, {"handled": False}))
+            self.assertEqual(self.call("POST", "/api/quick", "nobody", ask)[0], 401)
+        finally:
+            server.quick.answer = real
+
+    def test_no_login_gets_401_and_a_bad_length_is_harmless(self):
+        self.assertEqual(self.call("POST", "/api/voice/tts", "nobody")[0], 401)
+        status, _ = self.call("POST", "/api/voice/tts", "t-guest", length=-1)
+        self.assertIn(status, (200, 400))
+
+
+if __name__ == "__main__":
+    unittest.main()

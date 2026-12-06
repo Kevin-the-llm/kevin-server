@@ -1,0 +1,716 @@
+"""errand-runner -- background errands for Kevin.
+
+Two doors, one process:
+
+  * MCP tools (port 9500), called by the chat backend. The chat model can ASK
+    for an errand here. Who is asking comes from a header the chat backend
+    sets, proven by a shared secret -- never from the model.
+  * A small HTTP API (port 9501), called by the Kevin app. A PERSON looks
+    at errands, undoes them, and answers the guard's questions here. The model
+    has no way to reach this door, so it cannot approve its own request.
+
+The worker (worker.py) runs in the same process and does the looking.
+
+Design rules this file keeps:
+  - Scripts decide, the model explains. Every check, limit and yes/no is
+    Python (spec.py, guard.py). The model only fills in a form.
+  - A form that does not pass is refused with a reason. It is never guessed.
+  - Each tool answers in plain words what was set up, so the person can check
+    it, and every errand can be undone in the app.
+"""
+import datetime as dt
+import hmac
+import http.server
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+
+from mcp.server.mcpserver import Context, MCPServer
+
+import apps
+import clock
+import guard
+import ha
+import maps
+import music
+import push
+import quick
+import spec
+import store
+import voice
+import weather
+import worker
+import zips
+
+HOST = os.environ.get("MCP_HTTP_HOST", "127.0.0.1")
+MCP_PORT = int(os.environ.get("MCP_HTTP_PORT", "9500"))
+API_PORT = int(os.environ.get("API_HTTP_PORT", "9501"))
+TRUSTED_SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
+# Who may have errands: owner keys (the part of the email before the @),
+# comma-separated. Empty = nobody. Accounts not listed still get the phone tools.
+OWNERS = frozenset(o for o in os.environ.get("ERRAND_OWNERS", "").split(",") if o)
+CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")   # to check an app login
+UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/130.0.0.0 Safari/537.36")
+
+NOT_PROVEN = "Not allowed: this caller did not prove who it is."
+NOT_FOR_YOU = "Errands are not turned on for this account."
+
+mcp = MCPServer("errands")
+
+
+def owner_key(email):
+    """The same key memory-mcp uses: the email's local part as a slug."""
+    local = (email or "").split("@")[0]
+    return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+
+
+def caller(ctx):
+    """Owner key of the person behind this tool call, or a refusal string.
+
+    Unlike memory-mcp there is no "legacy" caller here: no secret, no errand.
+    """
+    try:
+        h = {str(k).lower(): str(v) for k, v in dict(ctx.headers or {}).items()}
+    except Exception:  # noqa: BLE001 -- no HTTP request behind this call
+        return None, NOT_PROVEN
+    sent = h.get("x-mcp-secret")
+    if not sent or not TRUSTED_SECRET or not hmac.compare_digest(
+            sent.encode(), TRUSTED_SECRET.encode()):
+        return None, NOT_PROVEN
+    who = owner_key(h.get("x-user-email", ""))
+    if not who or who not in OWNERS:
+        return None, NOT_FOR_YOU
+    return who, None
+
+
+def proven(ctx):
+    """True when the chat backend proved this call is from it. For tools that
+    every account may use, so no owner list is checked."""
+    try:
+        h = {str(k).lower(): str(v) for k, v in dict(ctx.headers or {}).items()}
+    except Exception:  # noqa: BLE001 -- no HTTP request behind this call
+        return False
+    sent = h.get("x-mcp-secret")
+    return bool(sent and TRUSTED_SECRET and hmac.compare_digest(
+        sent.encode(), TRUSTED_SECRET.encode()))
+
+
+@mcp.tool()
+def create_errand(kind: str, params: dict, every: int = 60, until: str = "",
+                  note: str = "", ctx: Context = None) -> str:
+    """Set up a background errand that watches something and tells the user
+    when it happens. Use it when the user says "tell me when...", "let me know
+    if...", "watch...", "remind me at...".
+
+    kind and params (use exactly these names):
+      page_changed    {"url": "https://..."}  -- a web page changes
+      number_crosses  {"url": "https://...", "label": "words right before the
+                       number on the page", "direction": "above" or "below",
+                       "threshold": 123}  -- e.g. a price drops below 50
+      weather         {"what": "rain_chance_at_least" | "temp_below" |
+                       "temp_above", "value": 60, "within_days": 2}
+      calendar_soon   {"within_hours": 24}  -- a heads-up before each event on
+                      the assistant's calendar (the one add_event writes to).
+                      Use it for "tell me N hours or days before my events".
+                      You do not need to read the calendar yourself.
+      remind          {"at": "2026-12-01T17:00", "text": "what to say"}
+    every: minutes between looks (web pages: 60 or more). until: optional end,
+    like 2026-12-31T00:00. note: one short line shown with the result.
+
+    The answer says in plain words what was set up, or why it was refused.
+    Repeat that sentence to the user. If it was refused, do not try again with
+    guessed values: ask the user for what is missing.
+    """
+    who, no = caller(ctx)
+    if no:
+        return no
+    try:
+        e = spec.validate({"kind": kind, "params": params, "every": every,
+                           "until": until, "note": note}, store.now())
+    except spec.Invalid as x:
+        store.log(who, "not-understood", str(x))
+        return ("Not set up. %s Ask the user to say it again with the missing "
+                "detail." % x)
+    if store.count_live(who) >= spec.MAX_LIVE:
+        return ("Not set up. This person already has %d errands, which is the "
+                "limit. One must be cancelled first." % spec.MAX_LIVE)
+    extra = ""
+    if "url" in e["params"]:
+        verdict, why = guard.decide({"type": "fetch", "url": e["params"]["url"]},
+                                    store.approved_sites(who))
+        if verdict == guard.DENY:
+            store.log(who, "refused", "%s: %s" % (e["params"]["url"], why))
+            return "Not set up. That address is not allowed (%s)." % why
+        if verdict == guard.ASK:
+            extra = (" It starts after the user approves the site in the app "
+                     "(Approvals). Tell the user that.")
+    eid = store.add(who, e)
+    store.log(who, "created", spec.describe(e), eid)
+    return ("Set up (id %s): %s%s The user can undo it in the app."
+            % (eid, spec.describe(e), extra))
+
+
+@mcp.tool()
+def list_errands(ctx: Context = None) -> str:
+    """List the user's errands that are running or waiting for approval."""
+    who, no = caller(ctx)
+    if no:
+        return no
+    mine = store.of(who)
+    if not mine:
+        return "No errands are running."
+    return "\n".join("- %s [%s]: %s" % (e["id"], e["state"], spec.describe(e))
+                     for e in mine)
+
+
+@mcp.tool()
+def cancel_errand(id: str, ctx: Context = None) -> str:
+    """Stop one of the user's errands. `id` comes from list_errands."""
+    who, no = caller(ctx)
+    if no:
+        return no
+    e = store.get(id.strip())
+    if not e or e["owner"] != who or e["state"] not in (store.LIVE, store.WAITING):
+        return "No running errand with id '%s'." % id
+    store.set_state(e["id"], store.CANCELLED)
+    store.log(who, "cancelled", "from the chat", e["id"])
+    return "Stopped: %s" % spec.describe(e)
+
+
+@mcp.tool()
+def add_todo(item: str, due_date: str = "", ctx: Context = None) -> str:
+    """Add one item to the assistant's to-do list in Home Assistant. `due_date`
+    is optional, like 2026-12-01."""
+    who, no = caller(ctx)
+    if no:
+        return no
+    item = " ".join((item or "").split())[:200]
+    if not item:
+        return "Not added. The item is empty."
+    if due_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due_date):
+        return "Not added. 'due_date' must look like 2026-12-01."
+    try:
+        ha.add_todo(item, due_date or None)
+    except ha.Unavailable as x:
+        return "Not added. %s" % x
+    store.log(who, "todo-added", item)
+    return "Added to Kevin's to-do list: %s" % item
+
+
+@mcp.tool()
+def add_event(title: str, start: str, end: str = "", ctx: Context = None) -> str:
+    """Put one event on the assistant's own calendar in Home Assistant. `start`
+    and `end` look like 2026-12-01T17:00. Not the household's main calendar."""
+    who, no = caller(ctx)
+    if no:
+        return no
+    title = " ".join((title or "").split())[:120]
+    if not title:
+        return "Not added. The title is empty."
+    try:
+        t0 = dt.datetime.fromisoformat(start.strip())
+        t1 = dt.datetime.fromisoformat(end.strip()) if end.strip() else None
+    except ValueError:
+        return "Not added. Times must look like 2026-12-01T17:00."
+    if t1 and t1 <= t0:
+        return "Not added. The end is before the start."
+    try:
+        ha.add_event(title, t0, t1)
+    except ha.Unavailable as x:
+        return "Not added. %s" % x
+    store.log(who, "event-added", "%s at %s" % (title, start.strip()[:16]))
+    return ("Added to Kevin's calendar: %s, %s."
+            % (title, start.strip()[:16].replace("T", " ")))
+
+
+@mcp.tool()
+def mute_nudges(word: str, stop: bool = True, ctx: Context = None) -> str:
+    """Stop (or allow again) the daily nudges about one thing. Use it when the
+    user says "stop nudging me about X" or "stop reminding me about X". `word`
+    is one or two words every such nudge contains, like "rain" or "to-do".
+    Set stop=false to allow them again."""
+    who, no = caller(ctx)
+    if no:
+        return no
+    word = " ".join((word or "").split()).lower()[:40]
+    if len(word) < 3:
+        return "Not changed. The word is too short."
+    if stop:
+        store.mute(who, word)
+        store.log(who, "muted", word)
+        return "Done. No more nudges that contain \"%s\"." % word
+    store.unmute(who, word)
+    store.log(who, "unmuted", word)
+    return "Done. Nudges that contain \"%s\" are allowed again." % word
+
+
+@mcp.tool()
+def play_music(search: str, ctx: Context = None) -> str:
+    """Play music in YouTube Music on the phone or tablet the user talks to
+    you from. Use it when the user asks to play, put on or listen to music.
+    `search` is what to look for, in a few words: a song, a singer or band,
+    an album, or a kind of music ("calm piano", "Taylor Swift", "80s rock").
+    It cannot play on a TV or a speaker. After it, say in one short sentence
+    what plays now."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return music.play(search)
+
+
+@mcp.tool()
+def control_music(action: str, ctx: Context = None) -> str:
+    """Control the music that plays on the phone or tablet the user talks to
+    you from. `action` is one of: "pause" (also for stop), "resume", "next",
+    "previous", "volume_up", "volume_down". Use it when the user says stop,
+    pause, play again, skip, next song, go back, louder or quieter. Say what
+    you did in one short sentence."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return music.control(action)
+
+
+@mcp.tool()
+def navigate(destination: str, mode: str = "driving", ctx: Context = None) -> str:
+    """Start turn-by-turn directions in Google Maps on the phone the user
+    talks to you from. Use it when the user asks to navigate, to get
+    directions, or to take them somewhere. `destination` is the place as the
+    user said it, made clear enough to find: an address, a business with its
+    town, or a place name ("Target in Springfield", "123 Main St, Springfield").
+    `mode` is "driving" (default), "walking", "bicycling" or "two-wheeler".
+    After it, say in one short sentence where the directions go."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return maps.navigate(destination, mode)
+
+
+@mcp.tool()
+def find_app(name: str, ctx: Context = None) -> str:
+    """Find an Android app. Use it when the user asks for an app, an Android
+    app, a Play Store link, or where to get an app ("Netflix android
+    app"). `name` is the app's name as the user said it. The chat shows a
+    card the user taps to open the store, so never write a store link
+    yourself. After it, say in one short sentence what was found."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    # play.google.com is approved for this call only, never for other errands.
+    return apps.find(name, lambda url: worker.fetch(url, apps.PLAY_HOSTS),
+                     _own_store_index)
+
+
+def _own_store_index(url):
+    """The own F-Droid store's app list. A fixed address from config, so it is
+    read directly and never through the web guard (which refuses every private
+    address on purpose). Redirects are refused (worker's opener)."""
+    if not apps.OWN_STORE_INDEX or url != apps.OWN_STORE_INDEX:
+        raise ValueError("not the own store")
+    with worker._opener.open(url, timeout=10) as r:
+        return r.read(worker.MAX_BYTES).decode("utf-8", "replace")
+
+
+@mcp.tool()
+def set_timer(minutes: float = 0, seconds: float = 0, hours: float = 0,
+              label: str = "", ctx: Context = None) -> str:
+    """Start a countdown timer in the clock app of the phone the user talks
+    to you from. Use it for "set a timer for 3 minutes", "timer 90 seconds",
+    "remind me in 20 minutes" when they are at the phone. Give the length in
+    `minutes`, `seconds` and/or `hours`. `label` is a word or two for what it
+    is for ("eggs"), or empty. After it, say in one short sentence how long
+    the timer is."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return clock.timer(hours, minutes, seconds, label)
+
+
+@mcp.tool()
+def set_alarm(time: str, label: str = "", ctx: Context = None) -> str:
+    """Set an alarm in the clock app of the phone the user talks to you from,
+    for the next time the clock shows `time`. Use it for "wake me at 6:30",
+    "set an alarm for 7 pm". `time` is like "6:30 am" or "19:00". `label` is
+    a word or two for what it is for, or empty. After it, say in one short
+    sentence what time the alarm is for."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return clock.alarm(time, label)
+
+
+_logins = {}                    # token -> (owner, checked at)
+
+
+def metrics_text(beat, states, kinds, waiting):
+    """What Prometheus reads. Counts only: no owner, no errand text."""
+    out = ["# TYPE errand_worker_last_beat_timestamp_seconds gauge",
+           "errand_worker_last_beat_timestamp_seconds %d" % beat,
+           "# TYPE errand_errands gauge"]
+    for state in (store.LIVE, store.WAITING, store.DONE, store.CANCELLED,
+                  store.EXPIRED, store.REFUSED):
+        out.append('errand_errands{state="%s"} %d' % (state, states.get(state, 0)))
+    out += ["# TYPE errand_approvals_open gauge",
+            "errand_approvals_open %d" % waiting,
+            "# TYPE errand_activity_total counter"]
+    for what in sorted(kinds):
+        if re.fullmatch(r"[a-z-]{1,40}", what):
+            out.append('errand_activity_total{what="%s"} %d' % (what, kinds[what]))
+    return "\n".join(out) + "\n"
+
+
+def app_owner(token):
+    """Owner key behind an app login, or None. The app sends the same login it
+    uses for chat; the chat backend is asked whose it is. No signing secret is
+    shared with this service. Only errand owners (adults) get one."""
+    who = app_account(token)
+    return who if who in OWNERS else None
+
+
+def app_account(token):
+    """The account key behind ANY valid app login, or None. Used only for the
+    voice doors and the quick asks, which open nothing private."""
+    if not token or not CHAT_URL:
+        return None
+    hit = _logins.get(token)
+    if hit and time.time() - hit[1] < 60:
+        return hit[0]
+    req = urllib.request.Request(CHAT_URL + "/api/user", headers={
+        "Authorization": "Bearer " + token, "User-Agent": UA})
+    try:
+        # The URL is fixed config (env), not user input.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        with urllib.request.urlopen(req, timeout=10) as r:
+            who = owner_key(json.load(r).get("email", ""))
+    except (OSError, ValueError):
+        return None
+    if len(_logins) > 200:
+        _logins.clear()
+    _logins[token] = (who, time.time())
+    return who or None
+
+
+def _public(e):
+    return {"id": e["id"], "kind": e["kind"], "state": e["state"],
+            "text": spec.describe(e), "note": e["note"],
+            "last_run": e["last_run"], "last_result": e["last_result"]}
+
+
+class Api(http.server.BaseHTTPRequestHandler):
+    server_version = "errand-runner"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body):
+        raw = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _who(self):
+        auth = self.headers.get("Authorization", "")
+        who = app_owner(auth[7:]) if auth.startswith("Bearer ") else None
+        if not who:
+            self._send(401, {"error": "sign in again"})
+        return who
+
+    def _account(self):
+        """Any signed-in app account, for the voice doors."""
+        auth = self.headers.get("Authorization", "")
+        who = app_account(auth[7:]) if auth.startswith("Bearer ") else None
+        if not who:
+            self._send(401, {"error": "sign in again"})
+        return who
+
+    def _set_quiet(self, who, body):
+        """POST /api/quiet: this person's own quiet hours, or back to the
+        household's with {"reset": true}."""
+        wanted = quiet_request(body)
+        if wanted is None:
+            return self._send(400, {"error": "send {\"from\": 0-23, \"to\": 0-23} "
+                                             "or {\"reset\": true}"})
+        if wanted == "reset":
+            store.clear_quiet_hours(who)
+            store.log(who, "quiet-hours", "the household's hours")
+        else:
+            store.set_quiet_hours(who, wanted[0], wanted[1])
+            store.log(who, "quiet-hours", "%02d:00 to %02d:00" % wanted)
+        start, end, own = push.hours_for(who)
+        return self._send(200, {"from": start, "to": end, "own": own})
+
+    def _set_place(self, who, body):
+        """POST /api/place: this person's weather by ZIP code, or back to the
+        house with {"reset": true}. The ZIP is looked up here, in zips.txt."""
+        if body.get("reset") is True:
+            store.clear_place(who)
+            store.log(who, "weather-place", "the house")
+            return self._send(200, {"zip": None, "own": False})
+        raw = body.get("zip")
+        # Text only: as a number, a ZIP code like 00601 loses its zeros.
+        zip_code = zips.clean(raw) if isinstance(raw, str) else None
+        if not zip_code:
+            return self._send(400, {"error": "send {\"zip\": \"5 digits\"} "
+                                             "or {\"reset\": true}"})
+        found = zips.point(zip_code)
+        if not found:
+            return self._send(404, {"error": "that ZIP code is not known"})
+        store.set_place(who, zip_code, found[0], found[1])
+        store.log(who, "weather-place", "ZIP %s" % zip_code)
+        return self._send(200, {"zip": zip_code, "own": True})
+
+    def _quick(self, n):
+        """An easy ask done without the model (quick.py), or "not mine": then
+        the app asks the chat model as before. Adults only, like errands. Any
+        other signed-in account gets "not mine", never a 401, because a 401
+        signs the app out."""
+        auth = self.headers.get("Authorization", "")
+        if not (app_account(auth[7:]) if auth.startswith("Bearer ") else None):
+            return self._send(401, {"error": "sign in again"})
+        who = app_owner(auth[7:])
+        try:
+            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+        except ValueError:
+            body = {}
+        text = body.get("text") if isinstance(body, dict) else ""
+        got = who and quick.answer(text if isinstance(text, str) else "",
+                                   lambda: worker.weather_now(who))
+        if not got:
+            return self._send(200, {"handled": False})
+        if got.get("changed"):
+            # What it did in the house, for the Activity tab. A question
+            # ("is the TV on") changed nothing, so it is not kept.
+            store.log(who, "quick-home", "%s: %s" % (got["detail"], got["text"]))
+        return self._send(200, {"handled": True, "text": got["text"],
+                                "kind": got["kind"]})
+
+    def _voice(self, path, n):
+        """The voice doors: speech to words, words to speech, and the voice
+        Kevin speaks in. Open to every signed-in account; nothing behind them
+        is private. -> True when the path was one."""
+        if path not in ("/api/voice/stt", "/api/voice/tts", "/api/voice/choice"):
+            return False
+        account = self._account()
+        if not account:
+            return True
+        if path == "/api/voice/stt":
+            # The sound of one sentence in, its words out. Nothing is kept.
+            if n > voice.MAX_AUDIO:
+                self._send(413, {"error": "the recording is too long"})
+                return True
+            audio = self.rfile.read(n)
+            try:
+                text = voice.hear(audio)
+            except voice.Refused as x:
+                self._send(400, {"error": str(x)})
+                return True
+            except (ha.Unavailable, ValueError) as x:
+                self._send(502, {"error": str(x)})
+                return True
+            self._send(200, {"text": text})
+            return True
+        if n > MAX_VOICE_BODY:
+            # A long text in JSON (escaped letters) can pass 4 KB; cut short,
+            # it read as nothing to say.
+            self._send(413, {"error": "that is too much to say at once"})
+            return True
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        if path == "/api/voice/choice":
+            # Kevin's voice for this account; any signed-in account may pick.
+            picked = body.get("voice")
+            if not isinstance(picked, str) or picked not in voice.VOICES:
+                self._send(400, {"error": "that voice is not one Kevin has"})
+                return True
+            store.choose_voice(account, picked)
+            self._send(200, voice_choices(account))
+            return True
+        # Words in, their sound out, in a voice that runs in the house: the
+        # one asked for (a "listen" in Settings), else this account's own.
+        wanted = body.get("voice")
+        if wanted is None:
+            wanted = account_voice(account)
+        elif not isinstance(wanted, str):
+            self._send(400, {"error": "that voice is not one Kevin has"})
+            return True
+        try:
+            ctype, sound = voice.say(body.get("text"), voice=wanted)
+        except voice.Refused as x:
+            self._send(400, {"error": str(x)})
+            return True
+        except (ha.Unavailable, ValueError) as x:
+            self._send(502, {"error": str(x)})
+            return True
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(sound)))
+        self.end_headers()
+        self.wfile.write(sound)
+        return True
+
+    def do_GET(self):
+        path = self.path.split("?")[0].rstrip("/")
+        if path == "/healthz":
+            beat = store.last_beat()
+            age = (store.now() - dt.datetime.fromisoformat(beat)).total_seconds() \
+                if beat else None
+            ok = age is not None and age < 900
+            return self._send(200 if ok else 503, {"worker_beat_age_s": age})
+        if path == "/metrics":
+            beat = store.last_beat()
+            ts = dt.datetime.fromisoformat(beat).timestamp() if beat else 0
+            raw = metrics_text(ts, *store.counts()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
+        if path == "/api/voice/choice":
+            account = self._account()
+            if not account:
+                return None
+            return self._send(200, voice_choices(account))
+        if path == "/api/voice/role":
+            # Any signed-in account may ask what it is, so the app never has
+            # to call a parents-only door (a 401 there signs the app out).
+            account = self._account()
+            if not account:
+                return None
+            return self._send(200, {"parent": account in OWNERS})
+        who = self._who()
+        if not who:
+            return None
+        if path == "/api/errands":
+            return self._send(200, [_public(e) for e in store.of(who)])
+        if path == "/api/approvals":
+            return self._send(200, [
+                {"id": a["id"], "question": a["question"], "host": a["host"],
+                 "errand": a["errand"]} for a in store.approvals(who)])
+        if path == "/api/activity":
+            return self._send(200, store.activity(who))
+        if path == "/api/mutes":
+            return self._send(200, sorted(store.mutes(who)))
+        if path == "/api/place":
+            own = store.place(who)
+            return self._send(200, {"zip": own["zip"] if own else None,
+                                    "own": own is not None})
+        if path == "/api/quiet":
+            start, end, own = push.hours_for(who)
+            return self._send(200, {"from": start, "to": end, "own": own})
+        if path == "/api/push":
+            return self._send(*push.login(who))
+        if path == "/api/weather":
+            got = worker.weather_now(who)
+            return self._send(200 if got else 503,
+                              got or {"error": "no forecast now"})
+        return self._send(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        who = self._who()
+        if not who:
+            return None
+        m = re.fullmatch(r"/api/errands/(e[0-9a-f]{10})/?", self.path)
+        e = store.get(m.group(1)) if m else None
+        if not e or e["owner"] != who or e["state"] not in (store.LIVE,
+                                                            store.WAITING):
+            return self._send(404, {"error": "not found"})
+        store.set_state(e["id"], store.CANCELLED)
+        store.log(who, "cancelled", "undone in the app", e["id"])
+        return self._send(200, {"ok": True})
+
+    def do_POST(self):
+        try:
+            # Never below 0: read(-1) would read until the caller hangs up.
+            n = max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            n = 0
+        if self._voice(self.path.split("?")[0].rstrip("/"), n):
+            return None
+        if self.path.split("?")[0].rstrip("/") == "/api/quick":
+            return self._quick(n)
+        who = self._who()
+        if not who:
+            return None
+        undo = re.fullmatch(r"/api/activity/(\d+)/undo/?", self.path)
+        if undo:
+            row = store.activity_row(who, int(undo.group(1)))
+            if not row or row["what"] not in ("todo-added", "event-added"):
+                return self._send(404, {"error": "nothing to undo there"})
+            try:
+                if row["what"] == "todo-added":
+                    ha.remove_todo(row["detail"])
+                else:
+                    title, _, at = row["detail"].rpartition(" at ")
+                    ha.remove_event(title, dt.datetime.fromisoformat(at))
+            except ha.Unavailable as x:
+                return self._send(502, {"error": str(x)})
+            store.relabel(row["n"], row["what"].replace("added", "undone"))
+            return self._send(200, {"ok": True})
+        m = re.fullmatch(r"/api/approvals/(a[0-9a-f]{10})/?", self.path)
+        path = self.path.split("?")[0].rstrip("/")
+        try:
+            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+        except ValueError:
+            body = {}
+        if self.path.rstrip("/") == "/api/quiet":
+            return self._set_quiet(who, body)
+        if self.path.rstrip("/") == "/api/place":
+            return self._set_place(who, body)
+        if self.path.rstrip("/") == "/api/mutes":
+            word = " ".join(str(body.get("word", "")).split()).lower()[:40]
+            if len(word) < 3:
+                return self._send(400, {"error": "send {\"word\": \"...\"}"})
+            (store.mute if body.get("stop", True) else store.unmute)(who, word)
+            store.log(who, "muted" if body.get("stop", True) else "unmuted", word)
+            return self._send(200, {"ok": True})
+        if not m or not isinstance(body.get("allow"), bool):
+            return self._send(400, {"error": "send {\"allow\": true or false}"})
+        a = store.answer(who, m.group(1), body["allow"])
+        if not a:
+            return self._send(404, {"error": "not found"})
+        store.log(who, "approved" if body["allow"] else "denied",
+                  a["host"], a["errand"])
+        return self._send(200, {"ok": True})
+
+
+MAX_VOICE_BODY = 64 * 1024     # a tts or voice-choice body, as JSON
+
+
+def account_voice(account):
+    """The voice this account picked, or Kevin's first voice. A pick that is
+    no longer in voice.VOICES falls back too."""
+    picked = store.chosen_voice(account)
+    return picked if picked in voice.VOICES else voice.DEFAULT_VOICE
+
+
+def voice_choices(account):
+    """GET /api/voice/choice: the voice that counts, and the ones to pick."""
+    return {"voice": account_voice(account),
+            "choices": [{"id": vid, "name": name} for vid, name in voice.VOICES.items()]}
+
+
+def quiet_request(body):
+    """(from, to) from a POST /api/quiet body, "reset", or None if it is wrong."""
+    if body.get("reset") is True:
+        return "reset"
+    start, end = body.get("from"), body.get("to")
+    for hour in (start, end):
+        if not isinstance(hour, int) or isinstance(hour, bool) or not 0 <= hour <= 23:
+            return None
+    return start, end
+
+
+def main():
+    store.init()
+    threading.Thread(target=worker.loop, daemon=True).start()
+    api = http.server.ThreadingHTTPServer((HOST, API_PORT), Api)
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    mcp.run(transport="streamable-http", host=HOST, port=MCP_PORT)
+
+
+if __name__ == "__main__":
+    main()

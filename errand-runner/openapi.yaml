@@ -1,0 +1,412 @@
+# The app's door to the errand runner (port 9501, behind the Ingress).
+# The Kevin app is built against this file. Change it first, then the code.
+openapi: 3.0.3
+info:
+  title: Errand runner app API
+  version: "1.0"
+  description: >
+    What a PERSON can see and do: their errands, the questions only a person
+    may answer, and the audit trail. The chat model has no access to this API.
+    Every call carries the same login the app uses for chat
+    (Authorization: Bearer <chat token>); the errand runner asks the chat
+    backend whose login it is. A missing, expired or unknown login, and an
+    account that may not have errands, all get 401.
+servers:
+  - url: https://errands.example.home
+security:
+  - chatLogin: []
+components:
+  securitySchemes:
+    chatLogin: {type: http, scheme: bearer}
+  schemas:
+    Errand:
+      type: object
+      required: [id, kind, state, text]
+      properties:
+        id: {type: string, example: e3fa91c0b2d}
+        kind:
+          type: string
+          enum: [page_changed, number_crosses, weather, calendar_soon,
+                 remind]
+        state:
+          type: string
+          enum: [live, waiting]
+          description: waiting = it needs a yes in Approvals before it runs.
+        text:
+          type: string
+          description: What the errand does, in one plain sentence.
+        note: {type: string}
+        last_run: {type: string, format: date-time, nullable: true}
+        last_result: {type: string, nullable: true}
+    Approval:
+      type: object
+      required: [id, question, host, errand]
+      properties:
+        id: {type: string, example: a81c0d93e7f}
+        question:
+          type: string
+          example: "May Kevin read example.com for you?"
+        host: {type: string}
+        errand: {type: string}
+    Activity:
+      type: object
+      required: [n, at, what, detail]
+      properties:
+        n: {type: integer}
+        at: {type: string, format: date-time}
+        errand: {type: string, nullable: true}
+        what:
+          type: string
+          description: >
+            created, fired, asked, approved, denied, refused, cancelled,
+            expired, look-failed, not-understood, nudge, would-push, pushed,
+            push-failed, push-skipped, todo-added, event-added, muted, unmuted
+        detail: {type: string}
+    Ok:
+      type: object
+      properties: {ok: {type: boolean}}
+    Quiet:
+      type: object
+      required: [from, to, own]
+      properties:
+        from: {type: integer, minimum: 0, maximum: 23}
+        to: {type: integer, minimum: 0, maximum: 23}
+        own: {type: boolean, description: True when the person chose these hours.}
+paths:
+  /api/errands:
+    get:
+      summary: This person's errands that are running or waiting.
+      responses:
+        "200":
+          description: Newest last.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Errand"}}
+        "401": {description: Sign in again.}
+  /api/errands/{id}:
+    delete:
+      summary: Undo (stop) one errand.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Stopped.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ok"}
+        "404": {description: Not this person's running errand.}
+  /api/approvals:
+    get:
+      summary: Open questions for this person.
+      responses:
+        "200":
+          description: Oldest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Approval"}}
+  /api/approvals/{id}:
+    post:
+      summary: Answer a question. A yes also allows that site for later errands.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [allow]
+              properties: {allow: {type: boolean}}
+      responses:
+        "200":
+          description: Recorded.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ok"}
+        "400": {description: "The body is not {\"allow\": true or false}."}
+        "404": {description: Not this person's open question.}
+  /api/activity:
+    get:
+      summary: The last 100 things the errand runner did for this person.
+      responses:
+        "200":
+          description: Newest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Activity"}}
+  /api/push:
+    get:
+      summary: >
+        This person's own phone topic on the house's ntfy server, with its
+        login, so the app can listen for this person's nudges.
+      responses:
+        "200":
+          description: The topic name (no host) and its login.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topic: {type: string}
+                  user: {type: string}
+                  password: {type: string}
+        "404": {description: This person has no phone topic.}
+  /api/weather:
+    get:
+      summary: What the sky does now at home, for the picture on the home screen.
+      responses:
+        "200":
+          description: >
+            The forecast for now. The place is not part of the answer.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sky:
+                    type: string
+                    enum: [clear, cloudy, rain, snow, storm, fog, wind]
+                  text: {type: string, description: The forecast in a few words.}
+                  temp: {type: number, nullable: true}
+                  unit: {type: string}
+                  rain_chance: {type: integer}
+                  day: {type: boolean}
+        "401": {description: Sign in again.}
+        "503": {description: There is no forecast now.}
+  /api/quick:
+    post:
+      summary: An easy ask done without the chat model (errand-runner/quick.py).
+      description: >
+        The weather now, or one sentence for Home Assistant's built-in
+        Assist agent (no AI): "turn on the TV", "is the office light on".
+        It reaches only what is exposed to Assist, as the chat does. Anything
+        it does not understand or does not fully do is "handled: false", and
+        the app asks the chat model as before. Adults only; any other
+        signed-in account gets "handled: false", never a 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string, description: What the person said or typed.}
+      responses:
+        "200":
+          description: Done here (handled), or not (the app asks the model).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  handled: {type: boolean}
+                  text: {type: string, description: The answer, when handled.}
+                  kind: {type: string, enum: [weather, home]}
+        "401": {description: Sign in again.}
+  /api/voice/stt:
+    post:
+      summary: The words in one recorded sentence (speech to text).
+      description: >
+        For the app's spoken conversation. The sound goes to the speech
+        program in the house and is not kept.
+      requestBody:
+        required: true
+        content:
+          audio/wav:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: The words; empty when nothing was understood.
+          content:
+            application/json:
+              schema: {type: object, properties: {text: {type: string}}}
+        "400": {description: Not a 16-bit mono .wav file at 16 kHz.}
+        "401": {description: Sign in again.}
+        "413": {description: The recording is too long.}
+        "502": {description: The speech program did not answer.}
+  /api/voice/tts:
+    post:
+      summary: The sound of a short text (text to speech).
+      description: >
+        Only a voice that runs in the house is used: the one this account
+        picked (GET/POST /api/voice/choice), or `voice` to hear one before
+        picking it. Signs a voice cannot say (markdown, links, emoji) are
+        taken out first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string}
+                voice: {type: string, description: One of the choices' ids.}
+      responses:
+        "200":
+          description: The sound.
+          content:
+            audio/wav:
+              schema: {type: string, format: binary}
+        "400": {description: There is nothing to say, or that voice is not one Kevin has.}
+        "401": {description: Sign in again.}
+        "502": {description: The speech program did not answer.}
+  /api/voice/choice:
+    get:
+      summary: Kevin's voice for this account, and the voices to pick from.
+      description: Open to every signed-in account.
+      responses:
+        "200":
+          description: The voice that counts, and the choices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [voice, choices]
+                properties:
+                  voice: {type: string}
+                  choices:
+                    type: array
+                    items:
+                      type: object
+                      properties: {id: {type: string}, name: {type: string}}
+    post:
+      summary: Pick Kevin's voice for this account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [voice], properties: {voice: {type: string}}}
+      responses:
+        "200": {description: The same answer as GET.}
+        "400": {description: That voice is not one Kevin has.}
+  /api/activity/{n}/undo:
+    post:
+      summary: Undo one "todo-added" or "event-added" activity row.
+      parameters:
+        - {name: n, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: The item was removed; the row becomes "todo-undone" or "event-undone".
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ok"}
+        "404": {description: Not this person's row, or not a row that can be undone.}
+        "502": {description: Home Assistant did not answer.}
+  /api/place:
+    get:
+      summary: This person's own weather place (a ZIP code), or the house's.
+      responses:
+        "200":
+          description: '"zip" is null and "own" false for the house.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [zip, own]
+                properties:
+                  zip: {type: string, nullable: true, pattern: "^[0-9]{5}$"}
+                  own: {type: boolean}
+    post:
+      summary: >-
+        Set this person's weather place by ZIP code (home screen weather,
+        weather nudges and weather errands), or go back to the house's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [zip]
+                  properties:
+                    zip: {type: string, description: '5 digits, or ZIP+4 ("62701-1234").'}
+                - type: object
+                  required: [reset]
+                  properties:
+                    reset: {type: boolean, enum: [true]}
+      responses:
+        "200":
+          description: The place that now counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  zip: {type: string, nullable: true}
+                  own: {type: boolean}
+        "400": {description: The ZIP code is missing, not text, or not 5 digits.}
+        "404": {description: That ZIP code is not in the Census list.}
+  /api/quiet:
+    get:
+      summary: This person's quiet hours, when no nudge or finding is pushed.
+      responses:
+        "200":
+          description: Whole hours, local time. "own" is false for the household's hours.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Quiet"}
+    post:
+      summary: Set this person's own quiet hours, or go back to the household's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [from, to]
+                  properties:
+                    from: {type: integer, minimum: 0, maximum: 23}
+                    to: {type: integer, minimum: 0, maximum: 23}
+                - type: object
+                  required: [reset]
+                  properties:
+                    reset: {type: boolean, enum: [true]}
+      responses:
+        "200":
+          description: The hours that now count.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Quiet"}
+        "400": {description: An hour is missing or not 0 to 23.}
+  /api/mutes:
+    get:
+      summary: Words that stop a nudge for this person.
+      responses:
+        "200":
+          description: Sorted.
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+    post:
+      summary: Stop (or allow again) nudges that contain a word.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [word]
+              properties:
+                word: {type: string, minLength: 3, maxLength: 40}
+                stop: {type: boolean, default: true}
+      responses:
+        "200":
+          description: Recorded.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ok"}
+        "400": {description: The word is missing or too short.}
+  /healthz:
+    get:
+      summary: 200 while the worker ran in the last 15 minutes, else 503.
+      security: []
+      responses:
+        "200": {description: Healthy.}
+        "503": {description: The worker is stale.}
+  /metrics:
+    get:
+      summary: One gauge, errand_worker_last_beat_timestamp_seconds.
+      security: []
+      responses:
+        "200": {description: Prometheus text format.}
