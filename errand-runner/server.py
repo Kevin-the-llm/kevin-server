@@ -53,6 +53,10 @@ TRUSTED_SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
 # comma-separated. Empty = nobody. Accounts not listed still get the phone tools.
 OWNERS = frozenset(o for o in os.environ.get("ERRAND_OWNERS", "").split(",") if o)
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")   # to check an app login
+# Which chat server CHAT_URL is: "librechat" or "openwebui". Each one names
+# the "who is this login" path differently; both answer with an email.
+CHAT_SERVER = os.environ.get("CHAT_SERVER", "librechat")
+WHO_AM_I_PATHS = {"librechat": "/api/user", "openwebui": "/api/v1/auths/"}
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/130.0.0.0 Safari/537.36")
 
@@ -365,6 +369,13 @@ def app_owner(token):
     return who if who in OWNERS else None
 
 
+def who_am_i_path():
+    """The chat server's path that names the account behind a login."""
+    if CHAT_SERVER not in WHO_AM_I_PATHS:
+        raise ValueError("CHAT_SERVER must be librechat or openwebui")
+    return WHO_AM_I_PATHS[CHAT_SERVER]
+
+
 def app_account(token):
     """The account key behind ANY valid app login, or None. Used only for the
     voice doors and the quick asks, which open nothing private."""
@@ -373,7 +384,7 @@ def app_account(token):
     hit = _logins.get(token)
     if hit and time.time() - hit[1] < 60:
         return hit[0]
-    req = urllib.request.Request(CHAT_URL + "/api/user", headers={
+    req = urllib.request.Request(CHAT_URL + who_am_i_path(), headers={
         "Authorization": "Bearer " + token, "User-Agent": UA})
     try:
         # The URL is fixed config (env), not user input.

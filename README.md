@@ -2,7 +2,7 @@
 
 The services behind Kevin, a self-hosted AI assistant for a household. Each
 service is a small Python program in its own container. The chat server
-(LibreChat) calls the MCP tools, and the Kevin app calls the errand runner's
+(LibreChat or Open WebUI) calls the MCP tools, and the Kevin app calls the errand runner's
 HTTP API.
 
 To run Kevin, use the Helm chart in
@@ -47,8 +47,9 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `ERRAND_OWNERS` | Comma-separated person keys who may have errands |
-| `CHAT_URL` | The chat server, to check app logins and reach the nudge agent |
-| `NUDGE_AGENT_ID`, `NUDGE_API_KEY` | A tool-less LibreChat agent that words the nudges. Unset means plain wording |
+| `CHAT_URL` | The chat server, to check app logins and reach the nudge model |
+| `CHAT_SERVER` | `librechat` (default) or `openwebui` |
+| `NUDGE_AGENT_ID`, `NUDGE_API_KEY` | A tool-less LibreChat agent or Open WebUI model that words the nudges, and an API key. Unset means plain wording |
 | `NUDGE_HOURS` | Hours for the planned nudges, default `6,17` |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list and calendar in Home Assistant |

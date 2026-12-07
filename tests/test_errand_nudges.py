@@ -264,6 +264,19 @@ class ThroughLibreChat(unittest.TestCase):
         self.assertEqual(body["model"], "agent_qa")
         self.assertEqual(body["messages"], [{"role": "user", "content": "word this"}])
 
+    def test_open_webui_is_asked_at_its_own_path(self):
+        sent = []
+
+        def fake_urlopen(request, timeout):
+            sent.append(request)
+            answer = {"choices": [{"message": {"content": '["Hi"]'}}]}
+            return io.BytesIO(json.dumps(answer).encode())
+
+        with mock.patch.object(nudges, "CHAT_SERVER", "openwebui"), \
+                mock.patch.object(nudges.urllib.request, "urlopen", fake_urlopen):
+            nudges._ask_model("word this")
+        self.assertEqual(sent[0].full_url, "http://librechat.invalid/api/chat/completions")
+
     def test_no_agent_means_plain_words(self):
         with mock.patch.object(nudges, "NUDGE_AGENT", ""):
             picked = [{"text": "Dentist tomorrow at 9."}]
