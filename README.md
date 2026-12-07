@@ -107,9 +107,10 @@ their settings when they start.
 
 ## Images and releases
 
-`scripts/build-images.sh VERSION` builds all five images. Pushing a tag like
-`v1.2.0` runs the release workflow, which tests and then publishes
-`ghcr.io/kevin-the-llm/<service>:1.2.0`. Deployments pin a version. No
+`scripts/build-images.sh VERSION` builds all five images. To release, change
+the number in `VERSION` in a pull request. When it reaches main, the release
+workflow tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>` and
+creates the GitHub release `v<version>`. Deployments pin a version. No
 `latest` tag is published.
 
 ## License

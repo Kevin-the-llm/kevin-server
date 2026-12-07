@@ -1,10 +1,11 @@
 name: Release
 
-# A tag like v1.2.0 publishes every image as ghcr.io/kevin-the-llm/<service>:1.2.0.
-# Deployments pin that version; nothing here pushes a moving "latest" tag.
+# Publishes a release when VERSION on main names one that does not exist yet:
+# every image goes to ghcr.io/kevin-the-llm/<service>:<version>, and a GitHub
+# release with the tag v<version> marks the commit. No "latest" tag is pushed.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
@@ -13,22 +14,46 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write     # to create the release and its tag
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "v$version is already released. Nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run the tests
+        if: steps.version.outputs.new == 'true'
         run: ./run-tests.sh
 
       - name: Sign in to the GitHub Container Registry
+        if: steps.version.outputs.new == 'true'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Build and push every image
+        if: steps.version.outputs.new == 'true'
         env:
-          TAG_NAME: ${{ github.ref_name }}
-        run: scripts/build-images.sh "${TAG_NAME#v}" --push
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/build-images.sh "$VERSION" --push
+
+      - name: Create the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
