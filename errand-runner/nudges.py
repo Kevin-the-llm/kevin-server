@@ -37,10 +37,15 @@ import push
 import store
 import worker
 
-# The model is reached through LibreChat's Agents API, never Ollama itself:
-# a tool-less "nudge" agent, owned by a service account (see kevin-deploy).
+# The model is reached through the chat server, never Ollama itself: a
+# LibreChat agent or an Open WebUI model with no tools (see kevin-deploy).
 # Unset = plain wording only.
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")
+# Both chat servers take OpenAI-style chat requests, each at its own path:
+# LibreChat for an agent, Open WebUI for a model.
+NUDGE_PATHS = {"librechat": "/api/agents/v1/chat/completions",
+               "openwebui": "/api/chat/completions"}
+CHAT_SERVER = os.environ.get("CHAT_SERVER", "librechat")
 NUDGE_AGENT = os.environ.get("NUDGE_AGENT_ID", "")
 NUDGE_KEY = os.environ.get("NUDGE_API_KEY", "")
 TIMES = [int(h) for h in os.environ.get("NUDGE_HOURS", "6,17").split(",") if h]
@@ -158,7 +163,7 @@ def _ask_model(prompt):
     body = {"model": NUDGE_AGENT, "stream": False,
             "messages": [{"role": "user", "content": prompt}]}
     req = urllib.request.Request(
-        CHAT_URL + "/api/agents/v1/chat/completions", data=json.dumps(body).encode(),
+        CHAT_URL + NUDGE_PATHS[CHAT_SERVER], data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json",
                  "Authorization": "Bearer " + NUDGE_KEY})
     # The URL is fixed config (env), not user input.

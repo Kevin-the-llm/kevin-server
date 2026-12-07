@@ -48,6 +48,17 @@ class Doors(unittest.TestCase):
         self.assertEqual(server.app_account("t-owner"), "owner-one")
         self.assertEqual(server.app_owner("t-owner"), "owner-one")
 
+    def test_each_chat_server_names_its_login_path(self):
+        real = server.CHAT_SERVER
+        self.addCleanup(setattr, server, "CHAT_SERVER", real)
+        server.CHAT_SERVER = "librechat"
+        self.assertEqual(server.who_am_i_path(), "/api/user")
+        server.CHAT_SERVER = "openwebui"
+        self.assertEqual(server.who_am_i_path(), "/api/v1/auths/")
+        server.CHAT_SERVER = "other"
+        with self.assertRaises(ValueError):
+            server.who_am_i_path()
+
     def test_no_login_gets_nothing(self):
         self.assertIsNone(server.app_account(""))
         self.assertIsNone(server.app_owner(None))
