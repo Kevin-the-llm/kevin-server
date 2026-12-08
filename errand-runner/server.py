@@ -390,9 +390,14 @@ def app_account(token):
         # The URL is fixed config (env), not user input.
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(req, timeout=10) as r:
-            who = owner_key(json.load(r).get("email", ""))
+            account = json.load(r)
     except (OSError, ValueError):
         return None
+    # Open WebUI lets anyone sign up as "pending" until an admin says yes.
+    # Such an account is nobody here, whatever email it typed.
+    if not isinstance(account, dict) or account.get("role") == "pending":
+        return None
+    who = owner_key(account.get("email", ""))
     if len(_logins) > 200:
         _logins.clear()
     _logins[token] = (who, time.time())

@@ -7,6 +7,7 @@ Run: python3 tests/test_errand_worker.py
 """
 import datetime as dt
 import os
+import socket
 import sys
 import tempfile
 import types
@@ -429,6 +430,18 @@ class Counts(unittest.TestCase):
         self.assertIsInstance(waiting, int)
         self.assertNotIn("private", repr((states, kinds)))
         self.assertNotIn("counts-person", repr((states, kinds)))
+
+
+class PrivatePeer(unittest.TestCase):
+    def test_a_connection_that_lands_inside_the_house_is_closed(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        connected = socket.create_connection(listener.getsockname())
+        with self.assertRaises(OSError):
+            worker.refuse_private_peer(connected)
+        self.assertEqual(connected.fileno(), -1)
 
 
 if __name__ == "__main__":

@@ -6,8 +6,10 @@ stops the others. Every pass writes a "worker-beat" row; the staleness alert
 watches for that row going missing.
 """
 import datetime as dt
+import http.client
 import json
 import os
+import ssl
 import time
 import traceback
 import urllib.error
@@ -49,6 +51,51 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
+def refuse_private_peer(sock):
+    """Close `sock` and raise when it is connected to a private address.
+
+    The guard looks a name up before the fetch, and the fetch looks it up
+    again. A name that changes its answer in between is caught here.
+    """
+    peer_address = sock.getpeername()[0]
+    if not guard.is_public(peer_address):
+        sock.close()
+        raise OSError("the name now points into a private network")
+
+
+class _PublicOnlyHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        refuse_private_peer(self.sock)
+
+
+class _PublicOnlyHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        """As HTTPSConnection.connect, with the peer check before TLS starts."""
+        http.client.HTTPConnection.connect(self)
+        refuse_private_peer(self.sock)
+        self.sock = self._context.wrap_socket(self.sock,
+                                              server_hostname=self.host)
+
+
+class _PublicOnlyHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, request):
+        return self.do_open(_PublicOnlyHTTPConnection, request)
+
+
+class _PublicOnlyHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request):
+        return self.do_open(_PublicOnlyHTTPSConnection, request,
+                            context=_tls_context)
+
+
+_tls_context = ssl.create_default_context()
+# For pages a person or a model named. No proxy: the peer must be the site.
+_public_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), _NoRedirect,
+    _PublicOnlyHTTPHandler, _PublicOnlyHTTPSHandler)
+
+
 def fetch(url, approved):
     """The text of a public web page. Every hop of a redirect goes through the
     guard again, so a public page cannot bounce the runner into the house."""
@@ -61,7 +108,7 @@ def fetch(url, approved):
                           guard.host_of(url), reason)
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         try:
-            with _opener.open(req, timeout=20) as r:
+            with _public_opener.open(req, timeout=20) as r:
                 return r.read(MAX_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             where = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
@@ -159,7 +206,12 @@ def personal_facts(owner):
 
 
 def _reader_lines(tool):
-    return _mcp_lines(READER_URL, tool, {})
+    """Lines from memory-mcp's reader, with its secret when one is set."""
+    reader_secret = os.environ.get("MCP_READER_SECRET", "")
+    headers = {}
+    if reader_secret:
+        headers["X-MCP-Secret"] = reader_secret
+    return _mcp_lines(READER_URL, tool, headers)
 
 
 def _mcp_lines(url, tool, extra, args=None):

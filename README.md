@@ -37,6 +37,13 @@ login, and the errand runner asks the chat server (`CHAT_URL`) whose login it
 is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
 gets the voice doors.
 
+A person's key is only the part of the email before the `@`, so
+`jane@example.com` and `jane@other.example` are the same person to Kevin.
+Keep sign-up closed on the chat server and make every account yourself: an
+account with an owner's name before the `@` gets that owner's errands,
+memories and to-do tools. An Open WebUI account that still waits for the
+admin's yes ("pending") is refused.
+
 ## Settings
 
 Every setting is an environment variable. The defaults suit the Helm chart.
@@ -55,6 +62,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list and calendar in Home Assistant |
 | `VOICE_STT`, `VOICE_TTS` | Home Assistant's speech-to-text and Piper text-to-speech entities |
 | `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in nudges |
+| `MCP_READER_SECRET` | Optional: the read-only memory copy's secret, when it has one |
 | `PUSH_TOPICS_FILE`, `PUSH_DRY_RUN` | Each person's ntfy topic. Dry run is on until set to `0` |
 | `QUIET_FROM`, `QUIET_TO` | The household's quiet hours |
 | `OWN_STORE_INDEX` | Optional: your own F-Droid store's `index-v2.json`, shown before Google Play |
@@ -79,6 +87,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `MEMORY_DIR` | Where the memory files are kept |
 | `MCP_READER` | `1` runs a read-only copy that lists household memories |
+| `MCP_READER_SECRET` | Optional, for the read-only copy: callers must send it as `X-MCP-Secret`. Unset, the copy answers anyone who reaches its port, so keep that port off your network (the chart's NetworkPolicy does) |
 | `TOOL_DESC_FILE` | Optional: your own wording for the tool descriptions |
 
 ### home-guard

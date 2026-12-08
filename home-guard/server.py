@@ -60,7 +60,14 @@ def who(headers):
 
 
 def blocked(name):
-    return isinstance(name, str) and name.startswith(BLOCKED_PREFIXES)
+    """True for a to-do tool. Older Home Assistant versions name them without
+    the "todo__" prefix (HassListAddItem, todo_get_items), so those count too."""
+    if not isinstance(name, str):
+        return False
+    lower_name = name.lower()
+    if lower_name.startswith(BLOCKED_PREFIXES):
+        return True
+    return lower_name.startswith("todo") or "hasslist" in lower_name
 
 
 def refuse_call(msg):
@@ -156,7 +163,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         if self.path.split("?")[0] != "/mcp":
             return self._reply(404, {}, b"")
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            # Never below 0: read(-1) would read until the caller hangs up.
+            n = max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            n = 0
         if n > MAX_BODY:
             return self._reply(413, {}, b"")
         status, h, raw = handle(self.rfile.read(n), self._headers())

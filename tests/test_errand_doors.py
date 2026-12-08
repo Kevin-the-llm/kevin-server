@@ -1,6 +1,7 @@
 """The errand runner's two app doors: the voice door lets any signed-in
 account in; every other door is for errand owners only. mcp is stood in by a
 fake, so the server module loads in CI."""
+import io
 import json
 import os
 import sys
@@ -58,6 +59,30 @@ class Doors(unittest.TestCase):
         server.CHAT_SERVER = "other"
         with self.assertRaises(ValueError):
             server.who_am_i_path()
+
+    def test_a_pending_open_webui_account_is_nobody(self):
+        class Answer(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                return False
+
+        answers = {"t-pending": {"email": "owner.one@x", "role": "pending"},
+                   "t-user": {"email": "owner.one@x", "role": "user"}}
+
+        def fake_urlopen(request, timeout=None):
+            token = request.get_header("Authorization").split(" ", 1)[1]
+            return Answer(json.dumps(answers[token]).encode())
+
+        real_urlopen = server.urllib.request.urlopen
+        real_chat_url = server.CHAT_URL
+        self.addCleanup(setattr, server.urllib.request, "urlopen", real_urlopen)
+        self.addCleanup(setattr, server, "CHAT_URL", real_chat_url)
+        server.urllib.request.urlopen = fake_urlopen
+        server.CHAT_URL = "http://chat.invalid"
+        self.assertIsNone(server.app_account("t-pending"))
+        self.assertEqual(server.app_account("t-user"), "owner-one")
 
     def test_no_login_gets_nothing(self):
         self.assertIsNone(server.app_account(""))

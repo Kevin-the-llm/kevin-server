@@ -52,6 +52,9 @@ mcp = MCPServer("memory")
 # sends. save_memory is offered as a stub that says it cannot save: without
 # it, a model tells the speaker "OK, I've remembered that" and saves nothing.
 READER = os.environ.get("MCP_READER", "") == "1"
+# Optional. When set, the reader answers only callers that send it in the
+# X-MCP-Secret header. Unset, the reader trusts the network: never publish it.
+READER_SECRET = os.environ.get("MCP_READER_SECRET", "")
 NO_VOICE_SAVE = ("Not saved. Memories cannot be saved by voice, because voice "
                  "does not know who is speaking. Tell the user exactly that, "
                  "and that they can save it in the chat app instead.")
@@ -142,6 +145,18 @@ def _who(ctx) -> str:
     except Exception:  # noqa: BLE001 -- no HTTP request behind this call
         raise Refused()
     return _caller(headers)
+
+
+def _reader_may_ask(ctx) -> bool:
+    """In reader mode: True when no reader secret is set, or the caller sent it."""
+    if not READER_SECRET:
+        return True
+    try:
+        lower_headers = {str(k).lower(): str(v) for k, v in dict(ctx.headers or {}).items()}
+    except Exception:  # noqa: BLE001 -- no HTTP request behind this call
+        return False
+    sent = lower_headers.get(SECRET_HEADER, "")
+    return hmac.compare_digest(sent.encode(), READER_SECRET.encode())
 
 
 def _mine(memory: dict, caller: str) -> bool:
@@ -326,6 +341,8 @@ def list_memories(ctx: Context = None) -> str:
     """List the long-term memories of the person you talk to and of the
     household, grouped by type."""
     if READER:
+        if not _reader_may_ask(ctx):
+            return REFUSED
         memories = [memory for memory in _all() if memory["owner"] == HOUSEHOLD]
     else:
         try:
@@ -370,7 +387,9 @@ def update_memory(name: str, content: str = "", description: str = "",
     if owner:
         new_owner = _owner_for(owner, caller)
     new_description = (description.strip() or existing["description"]
-                       or new_content.splitlines()[0][:200])
+                       or new_content)
+    # One line only: a second line could rewrite the file's header, owner included.
+    new_description = new_description.strip().splitlines()[0][:200]
     _write_atomic(_path(slug),
                   _render(slug, new_description, new_type, new_content, new_owner))
     _rebuild_index()

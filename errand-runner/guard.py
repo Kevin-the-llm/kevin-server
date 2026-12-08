@@ -15,11 +15,13 @@ Rules, in order:
 
   fetch
     deny   not http/https, a bare IP address, a non-standard port, or a name
-           that is (or resolves to) a private, loopback or link-local address
-           -- the home network is never a target, however the URL is written;
+           on the home network (.local, .lan, no dot);
+    ask    a host that is neither built in nor approved by this owner: a
+           person approves it once, in the app. It is not looked up first;
+    deny   a built-in or approved host that resolves to a private, loopback
+           or link-local address -- the home network is never a target;
     allow  a host on the built-in list (the weather service);
-    allow  a host this owner approved before;
-    ask    any other host: a person approves it once, in the app.
+    allow  a host this owner approved before.
   write
     allow  the three fenced targets. Each one can be undone and none leaves
            the house: the assistant's own to-do list, its own calendar, and a
@@ -46,7 +48,7 @@ def _resolve(host):
     return sorted({i[4][0] for i in infos})
 
 
-def _is_public(addr):
+def is_public(addr):
     try:
         ip = ipaddress.ip_address(addr.split("%")[0])
     except ValueError:
@@ -54,6 +56,14 @@ def _is_public(addr):
     if ip.version == 6 and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     return ip.is_global and not ip.is_multicast
+
+
+def looks_like_a_number(label):
+    """True for "1", "010" or "0x7f": no real top-level name is a number,
+    but 0x7f.1 is another way to write 127.0.0.1."""
+    if label.isdigit():
+        return True
+    return label.startswith("0x")
 
 
 def host_of(url):
@@ -88,17 +98,21 @@ def decide(action, approved=frozenset(), resolve=_resolve):
         return DENY, "an address by number, not by name"
     except ValueError:
         pass
+    if looks_like_a_number(host.rsplit(".", 1)[-1]):
+        return DENY, "an address by number, not by name"
     if "." not in host or host.endswith((".local", ".home", ".lan",
                                          ".internal", ".localhost")):
         return DENY, "a name on the home network"
+    # A new name is never looked up: a lookup alone can carry words out of
+    # the house (secret.attacker.example), before any person said yes.
+    if host not in BUILTIN_HOSTS and host not in approved:
+        return ASK, "a new site: a person must approve it once"
     try:
         addrs = resolve(host)
     except OSError:
         return DENY, "the name does not resolve"
-    if not addrs or not all(_is_public(a) for a in addrs):
+    if not addrs or not all(is_public(a) for a in addrs):
         return DENY, "the name points into a private network"
     if host in BUILTIN_HOSTS:
         return ALLOW, "a built-in service"
-    if host in approved:
-        return ALLOW, "approved before"
-    return ASK, "a new site: a person must approve it once"
+    return ALLOW, "approved before"

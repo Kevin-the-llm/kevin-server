@@ -69,6 +69,17 @@ class Reader(unittest.TestCase):
             self.assertIn("wifi", listed)
             self.assertNotIn("shellfish", listed)
 
+    def test_a_reader_secret_keeps_other_callers_out(self):
+        self.server.READER_SECRET = "reader-secret"
+        try:
+            self.assertEqual(self.server.list_memories(ctx=None), self.server.REFUSED)
+            wrong = Ctx("alex@example.com", secret="seed")
+            self.assertEqual(self.server.list_memories(ctx=wrong), self.server.REFUSED)
+            right = Ctx("", secret="reader-secret")
+            self.assertIn("wifi", self.server.list_memories(ctx=right))
+        finally:
+            self.server.READER_SECRET = ""
+
     def test_normal_mode_offers_everything(self):
         _, names = load_and_record_tools(reader=False)
         for tool in ("save_memory", "list_memories", "update_memory", "delete_memory"):
