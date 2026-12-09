@@ -203,6 +203,33 @@ paths:
                   text: {type: string, description: The answer, when handled.}
                   kind: {type: string, enum: [weather, home]}
         "401": {description: Sign in again.}
+  /api/quick/weather:
+    post:
+      summary: The weather now and nothing else, for a locked phone.
+      description: >
+        Like /api/quick, but it never asks the house. The Kevin app uses it
+        while the phone is locked: the weather is safe to say to anyone who
+        holds the phone, a house command is not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string, description: What the person said or typed.}
+      responses:
+        "200":
+          description: The weather (handled), or not a weather ask.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  handled: {type: boolean}
+                  text: {type: string, description: The answer, when handled.}
+                  kind: {type: string, enum: [weather]}
+        "401": {description: Sign in again.}
   /api/voice/stt:
     post:
       summary: The words in one recorded sentence (speech to text).

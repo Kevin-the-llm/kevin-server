@@ -50,6 +50,13 @@ class Fake(unittest.TestCase):
 
 
 class Weather(Fake):
+    def test_a_locked_phone_hears_the_weather_and_never_reaches_the_house(self):
+        got = quick.answer_weather("What's the weather?", lambda: SKY)
+        self.assertEqual(got["kind"], "weather")
+        self.assertIsNone(quick.answer_weather("turn on the tv", lambda: SKY))
+        self.assertIsNone(quick.answer_weather("What's the weather?", lambda: None))
+        self.assertEqual(self.sent, [])
+
     def test_easy_weather_asks_are_answered(self):
         for text in ("What's the weather?", "what is the weather like today",
                      "Hey Kevin, how's the weather outside?", "weather",

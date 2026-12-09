@@ -474,11 +474,12 @@ class Api(http.server.BaseHTTPRequestHandler):
         store.log(who, "weather-place", "ZIP %s" % zip_code)
         return self._send(200, {"zip": zip_code, "own": True})
 
-    def _quick(self, n):
+    def _quick(self, n, answer):
         """An easy ask done without the model (quick.py), or "not mine": then
         the app asks the chat model as before. Adults only, like errands. Any
         other signed-in account gets "not mine", never a 401, because a 401
-        signs the app out."""
+        signs the app out. `answer` is quick.answer, or quick.answer_weather
+        for a locked phone, which may hear the weather and nothing else."""
         auth = self.headers.get("Authorization", "")
         if not (app_account(auth[7:]) if auth.startswith("Bearer ") else None):
             return self._send(401, {"error": "sign in again"})
@@ -488,8 +489,8 @@ class Api(http.server.BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         text = body.get("text") if isinstance(body, dict) else ""
-        got = who and quick.answer(text if isinstance(text, str) else "",
-                                   lambda: worker.weather_now(who))
+        got = who and answer(text if isinstance(text, str) else "",
+                             lambda: worker.weather_now(who))
         if not got:
             return self._send(200, {"handled": False})
         if got.get("changed"):
@@ -650,7 +651,9 @@ class Api(http.server.BaseHTTPRequestHandler):
         if self._voice(self.path.split("?")[0].rstrip("/"), n):
             return None
         if self.path.split("?")[0].rstrip("/") == "/api/quick":
-            return self._quick(n)
+            return self._quick(n, quick.answer)
+        if self.path.split("?")[0].rstrip("/") == "/api/quick/weather":
+            return self._quick(n, quick.answer_weather)
         who = self._who()
         if not who:
             return None

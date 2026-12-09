@@ -215,6 +215,27 @@ class Routes(unittest.TestCase):
         self.assertEqual((status, json.loads(raw)), (200, {"parent": True}))
         self.assertEqual(self.call("GET", "/api/voice/role", "nobody")[0], 401)
 
+    def test_the_locked_phone_door_answers_the_weather_and_never_the_house(self):
+        asked_the_house = []
+        real_house = server.quick.house
+        real_weather = server.worker.weather_now
+        server.quick.house = lambda text: asked_the_house.append(text)
+        server.worker.weather_now = lambda who: {"temp": 70, "unit": "F", "text": "Sunny"}
+        try:
+            status, raw = self.call("POST", "/api/quick/weather", "t-owner",
+                                    b'{"text": "office lights on"}')
+            self.assertEqual((status, json.loads(raw)), (200, {"handled": False}))
+            self.assertEqual(asked_the_house, [])
+            status, raw = self.call("POST", "/api/quick/weather", "t-owner",
+                                    b'{"text": "what is the weather"}')
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)["kind"], "weather")
+            self.assertEqual(asked_the_house, [])
+            self.assertEqual(self.call("POST", "/api/quick/weather", "nobody", b"{}")[0], 401)
+        finally:
+            server.quick.house = real_house
+            server.worker.weather_now = real_weather
+
     def test_quick_asks_are_for_owners_and_never_sign_a_guest_out(self):
         real = server.quick.answer
         server.quick.answer = lambda text, now: (
