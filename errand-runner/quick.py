@@ -109,6 +109,18 @@ def house(t):
 
 # --- the door ------------------------------------------------------------------
 
+def answer_weather(text, forecast_now):
+    """The weather now, for a phone that is locked: -> the same shape as
+    answer(), or None. It never asks the house, whatever the words are."""
+    t = words(text)
+    if not t or len(t) > 120 or not is_weather(t):
+        return None
+    w = forecast_now()
+    if not w:
+        return None
+    return {"text": say_weather(w), "kind": "weather", "detail": t}
+
+
 def answer(text, forecast_now):
     """-> {"text", "kind": "weather"|"home", "detail", "changed"?} or None.
 
