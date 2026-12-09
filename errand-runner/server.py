@@ -32,10 +32,12 @@ from mcp.server.mcpserver import Context, MCPServer
 
 import apps
 import clock
+import discovery
 import guard
 import ha
 import maps
 import music
+import people
 import push
 import quick
 import spec
@@ -51,7 +53,7 @@ API_PORT = int(os.environ.get("API_HTTP_PORT", "9501"))
 TRUSTED_SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
 # Who may have errands: owner keys (the part of the email before the @),
 # comma-separated. Empty = nobody. Accounts not listed still get the phone tools.
-OWNERS = frozenset(o for o in os.environ.get("ERRAND_OWNERS", "").split(",") if o)
+OWNERS = people.OWNERS
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")   # to check an app login
 # Which chat server CHAT_URL is: "librechat" or "openwebui". Each one names
 # the "who is this login" path differently; both answer with an email.
@@ -66,10 +68,7 @@ NOT_FOR_YOU = "Errands are not turned on for this account."
 mcp = MCPServer("errands")
 
 
-def owner_key(email):
-    """The same key memory-mcp uses: the email's local part as a slug."""
-    local = (email or "").split("@")[0]
-    return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+owner_key = people.owner_key
 
 
 def caller(ctx):
@@ -576,6 +575,10 @@ class Api(http.server.BaseHTTPRequestHandler):
                 if beat else None
             ok = age is not None and age < 900
             return self._send(200 if ok else 503, {"worker_beat_age_s": age})
+        if path == discovery.PATH:
+            # No login: the app asks before anyone has signed in, and the
+            # answer holds only addresses.
+            return self._send(200, discovery.document())
         if path == "/metrics":
             beat = store.last_beat()
             ts = dt.datetime.fromisoformat(beat).timestamp() if beat else 0
@@ -722,6 +725,9 @@ def quiet_request(body):
 
 def main():
     store.init()
+    moved = store.move_owner_keys(people.old_keys_to_move(OWNERS))
+    if moved:
+        print("moved %d rows to full-email owner keys" % moved, flush=True)
     threading.Thread(target=worker.loop, daemon=True).start()
     api = http.server.ThreadingHTTPServer((HOST, API_PORT), Api)
     threading.Thread(target=api.serve_forever, daemon=True).start()

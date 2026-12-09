@@ -26,7 +26,7 @@ The chat server sends two headers with every tool call:
 
 - `X-MCP-Secret`: a shared secret, the same value as `MCP_TRUSTED_SECRET` in
   each service.
-- `X-User-Email`: the signed-in person's email. Its part before the `@`, made
+- `X-User-Email`: the signed-in person's email. The whole address, made
   lowercase, is that person's key.
 
 The model never sets these headers, so it cannot act as someone else. A call
@@ -37,12 +37,34 @@ login, and the errand runner asks the chat server (`CHAT_URL`) whose login it
 is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
 gets the voice doors.
 
-A person's key is only the part of the email before the `@`, so
-`jane@example.com` and `jane@other.example` are the same person to Kevin.
-Keep sign-up closed on the chat server and make every account yourself: an
-account with an owner's name before the `@` gets that owner's errands,
-memories and to-do tools. An Open WebUI account that still waits for the
-admin's yes ("pending") is refused.
+A person's key is the whole email address: `jane@example.com` and
+`jane@other.example` are two people. An Open WebUI account that still waits
+for the admin's yes ("pending") is refused.
+
+### Moving from 0.2.x
+
+Until 0.2.x a person's key was only the part of the email before the `@`
+(`jane.doe@example.com` was `jane-doe`). From 0.3.0:
+
+- `ERRAND_OWNERS`, `HOME_OWNERS` and the video list hold whole email
+  addresses. The errand runner does not start with an owner that is not one.
+- The errand runner moves each owner's old rows to the new key when it
+  starts. The push topics file may keep its old keys, or use addresses.
+- memory-mcp moves the personal memories of the people listed in
+  `MEMORY_MOVE_OWNERS` (whole addresses, comma-separated) when it starts.
+  A memory under an old key that nobody is listed for stays on disk, and no
+  account can read it until its person is listed.
+- Two listed people who shared one old key cannot be told apart, so their
+  old rows and memories are not moved. Give them out by hand.
+
+## Where the apps find the servers
+
+The errand runner answers `GET /.well-known/kevin` with the addresses of
+Kevin's other servers, from `KEVIN_ERRANDS_URL`, `KEVIN_NTFY_URL`,
+`KEVIN_MAIL_URL` and `KEVIN_LINKS_URL` (each `https://host`). Route that one
+path on the chat server's host to the errand runner's app API port; the
+kevin-deploy chart does. The apps read it after a person types the chat
+address, so they never guess a server's name.
 
 ## Settings
 
@@ -53,7 +75,8 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | Variable | Meaning |
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
-| `ERRAND_OWNERS` | Comma-separated person keys who may have errands |
+| `ERRAND_OWNERS` | Comma-separated email addresses of the people who may have errands |
+| `KEVIN_ERRANDS_URL`, `KEVIN_NTFY_URL`, `KEVIN_MAIL_URL`, `KEVIN_LINKS_URL` | Public addresses listed at `/.well-known/kevin` for the apps |
 | `CHAT_URL` | The chat server, to check app logins and reach the nudge model |
 | `CHAT_SERVER` | `librechat` (default) or `openwebui` |
 | `NUDGE_AGENT_ID`, `NUDGE_API_KEY` | A tool-less LibreChat agent or Open WebUI model that words the nudges, and an API key. Unset means plain wording |
@@ -76,7 +99,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `COMFYUI_URL`, `OLLAMA_URL` | ComfyUI, and Ollama for the prompt checks |
 | `CHECK_MODEL` | The Ollama model that checks prompts |
 | `GPU_SWAP` | `1` unloads Ollama's models while a picture is made on the same card |
-| `VIDEO_FILE` | A file listing the person keys who may make videos |
+| `VIDEO_FILE` | A file listing the email addresses of the people who may make videos |
 | `PICTURES_URL` | The service that hands over the picture a person sent in the chat, for edits |
 | `VIDEO_PUBLIC_URL` | The public address finished videos are served from |
 
@@ -86,6 +109,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `MEMORY_DIR` | Where the memory files are kept |
+| `MEMORY_MOVE_OWNERS` | Optional: email addresses whose memories under the old key (before 0.3.0) are moved to the new one at start |
 | `MCP_READER` | `1` runs a read-only copy that lists household memories |
 | `MCP_READER_SECRET` | Optional, for the read-only copy: callers must send it as `X-MCP-Secret`. Unset, the copy answers anyone who reaches its port, so keep that port off your network (the chart's NetworkPolicy does) |
 | `TOOL_DESC_FILE` | Optional: your own wording for the tool descriptions |
@@ -96,7 +120,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `HA_MCP_URL`, `HA_TOKEN` | Home Assistant's MCP server (`/api/mcp`) and a long-lived token |
-| `HOME_OWNERS` | Comma-separated person keys who get the to-do tools |
+| `HOME_OWNERS` | Comma-separated email addresses of the people who get the to-do tools |
 
 ### kiwix-mcp
 

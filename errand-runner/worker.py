@@ -19,11 +19,12 @@ import urllib.request
 import checks
 import guard
 import ha
+import people
 import push
 import store
 import weather
 
-OWNERS = frozenset(o for o in os.environ.get("ERRAND_OWNERS", "").split(",") if o)
+OWNERS = people.OWNERS
 
 MAX_BYTES = 2 * 1024 * 1024
 UA = "home-errand-runner/1.0"
@@ -200,7 +201,7 @@ def personal_facts(owner):
     if not MEMORY_URL or not secret:
         return []
     lines = _mcp_lines(MEMORY_URL, "list_memories", {
-        "X-MCP-Secret": secret, "X-User-Email": "%s@errands.invalid" % owner})
+        "X-MCP-Secret": secret, "X-User-Email": owner})
     mark = " (%s):" % owner
     return [ln.split(mark, 1)[1].strip() for ln in lines if mark in ln]
 

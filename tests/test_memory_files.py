@@ -31,12 +31,40 @@ class Files(unittest.TestCase):
             memory_file.write("---\nname: old\ndescription: d\ntype: user\n---\n\nx\n")
         self.assertEqual(self.server._parse(path)["owner"], self.server.HOUSEHOLD)
 
-    def test_garbage_owners_fold_to_the_shared_pool(self):
-        # "!!!" is the regression: _slug() would turn it into a unique key that
-        # no account matches, so the fact would be invisible to everyone.
-        for bad in ("", None, "   ", "!!!", "///"):
-            self.assertEqual(self.server._norm_owner(bad), self.server.HOUSEHOLD)
-        self.assertEqual(self.server._norm_owner("Alex P"), "alex-p")
+    def test_what_is_not_an_address_folds_to_the_shared_pool(self):
+        for bad in ("", None, "   ", "!!!", "alex", "a@b@c", "a b@x"):
+            self.assertEqual(self.server._person_key(bad), self.server.HOUSEHOLD)
+        self.assertEqual(self.server._person_key(" Alex@Example.com "), "alex@example.com")
+
+    def test_the_same_name_at_another_domain_is_another_person(self):
+        self.server.TRUSTED_SECRET = "s"
+        alex = Ctx("alex@example.com", secret="s")
+        other_alex = Ctx("alex@other.example", secret="s")
+        self.server.save_memory("Alex's door code is 4321.", name="code", owner="me", ctx=alex)
+        self.assertIn("4321", self.server.list_memories(ctx=alex))
+        self.assertNotIn("4321", self.server.list_memories(ctx=other_alex))
+
+    def test_old_keys_move_to_the_listed_people(self):
+        for name, owner in (("mine", "alex"), ("theirs", "sam"), ("shared", "household")):
+            path = os.path.join(self.directory, name + ".md")
+            with open(path, "w") as memory_file:
+                memory_file.write("---\nname: %s\ndescription: d\ntype: user\n"
+                                  "owner: %s\n---\n\nx\n" % (name, owner))
+        moved = self.server.move_old_owner_keys(["Alex@example.com", "", "not-an-address"])
+        self.assertEqual(moved, 1)
+        owners = {}
+        for name in ("mine", "theirs", "shared"):
+            owners[name] = self.server._parse(os.path.join(self.directory, name + ".md"))["owner"]
+        self.assertEqual(owners, {"mine": "alex@example.com", "theirs": "sam",
+                                  "shared": "household"})
+        self.assertEqual(self.server.move_old_owner_keys(["alex@example.com"]), 0)
+
+    def test_two_people_with_one_old_key_are_left_alone(self):
+        path = os.path.join(self.directory, "mine.md")
+        with open(path, "w") as memory_file:
+            memory_file.write("---\nname: mine\ndescription: d\ntype: user\nowner: alex\n---\n\nx\n")
+        moved = self.server.move_old_owner_keys(["alex@example.com", "alex@other.example"])
+        self.assertEqual(moved, 0)
 
     def test_visibility(self):
         memories = [{"owner": "household"}, {"owner": "alex"}, {"owner": "sam"}]
@@ -49,7 +77,7 @@ class Files(unittest.TestCase):
         self.server.save_memory("Likes tea.", name="tea", owner="me", ctx=alex)
         with open(os.path.join(self.directory, "MEMORY.md")) as index_file:
             index = index_file.read()
-        self.assertIn("[tea](tea.md) _(alex)_", index)
+        self.assertIn("[tea](tea.md) _(alex@example.com)_", index)
 
 
 if __name__ == "__main__":

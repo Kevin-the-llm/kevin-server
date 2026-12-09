@@ -8,7 +8,7 @@ errand runner use). The model never writes those headers.
 
 Rules (Python decides, no model is asked):
   * No valid shared secret: refused, nothing reaches Home Assistant.
-  * An owner (person key in HOME_OWNERS): every tool.
+  * An owner (whole email address in HOME_OWNERS): every tool.
   * Any other account (a guest, a shared account): the to-do
     tools (names starting with "todo__") are left out of the tool list, and
     a call to one is answered "not allowed" here, never sent on.
@@ -32,7 +32,7 @@ PORT = int(os.environ.get("HOME_GUARD_PORT", "9810"))
 HA_URL = os.environ.get("HA_MCP_URL", "")   # like http://homeassistant:8123/api/mcp
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
 SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
-OWNERS = frozenset(o for o in os.environ.get("HOME_OWNERS", "").split(",") if o)
+OWNERS = frozenset(o.strip().lower() for o in os.environ.get("HOME_OWNERS", "").split(",") if o.strip())
 BLOCKED_PREFIXES = ("todo__",)
 MAX_BODY = 1024 * 1024
 # Headers passed on to Home Assistant and back. Nothing else, so the shared
@@ -44,9 +44,17 @@ NOT_ALLOWED = "Not allowed: to-do lists are only for the owners' accounts."
 
 
 def owner_key(email):
-    """The same key memory-mcp and the errand runner use."""
-    local = (email or "").split("@")[0]
-    return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+    """A person's key: the whole email address, lower case. "" when it is
+    not one address. The part before the @ alone is not a person:
+    jane@example.com and jane@other.example are two people."""
+    address = (email or "").strip().lower()
+    local, at_sign, domain = address.partition("@")
+    if not local or not at_sign or not domain or "@" in domain:
+        return ""
+    if len(address) > 254 or any(character.isspace() for character in address):
+        return ""
+    return address
+
 
 
 def who(headers):

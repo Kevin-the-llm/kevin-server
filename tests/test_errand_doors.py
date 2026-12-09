@@ -11,7 +11,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
-os.environ.update(ERRAND_OWNERS="owner-one,owner-two", CHAT_URL="http://chat",
+os.environ.update(ERRAND_OWNERS="owner.one@x,owner.two@x", CHAT_URL="http://chat",
                   ERRAND_DB=os.path.join(os.environ.get("TMPDIR", "/tmp"), "doors-test.db"))
 
 
@@ -39,15 +39,15 @@ class Doors(unittest.TestCase):
     def setUp(self):
         server._logins.clear()
         now = time.time()
-        server._logins.update({"t-guest": ("guest", now), "t-owner": ("owner-one", now)})
+        server._logins.update({"t-guest": ("guest", now), "t-owner": ("owner.one@x", now)})
 
     def test_the_guest_account_gets_the_voice_door_only(self):
         self.assertEqual(server.app_account("t-guest"), "guest")
         self.assertIsNone(server.app_owner("t-guest"))
 
     def test_an_owner_gets_both(self):
-        self.assertEqual(server.app_account("t-owner"), "owner-one")
-        self.assertEqual(server.app_owner("t-owner"), "owner-one")
+        self.assertEqual(server.app_account("t-owner"), "owner.one@x")
+        self.assertEqual(server.app_owner("t-owner"), "owner.one@x")
 
     def test_each_chat_server_names_its_login_path(self):
         real = server.CHAT_SERVER
@@ -82,7 +82,7 @@ class Doors(unittest.TestCase):
         server.urllib.request.urlopen = fake_urlopen
         server.CHAT_URL = "http://chat.invalid"
         self.assertIsNone(server.app_account("t-pending"))
-        self.assertEqual(server.app_account("t-user"), "owner-one")
+        self.assertEqual(server.app_account("t-user"), "owner.one@x")
 
     def test_no_login_gets_nothing(self):
         self.assertIsNone(server.app_account(""))
@@ -115,7 +115,7 @@ class Routes(unittest.TestCase):
 
     def setUp(self):
         now = time.time()
-        server._logins.update({"t-guest": ("guest", now), "t-owner": ("owner-one", now)})
+        server._logins.update({"t-guest": ("guest", now), "t-owner": ("owner.one@x", now)})
 
     def call(self, method, path, token, body=b"{}", length=None):
         import http.client
@@ -174,7 +174,7 @@ class Routes(unittest.TestCase):
                                 b'{"voice": "en_US-amy-medium"}')
         self.assertEqual((status, json.loads(raw)["voice"]), (200, "en_US-amy-medium"))
         self.assertEqual(server.account_voice("guest"), "en_US-amy-medium")
-        self.assertEqual(server.account_voice("owner-one"), server.voice.DEFAULT_VOICE)
+        self.assertEqual(server.account_voice("owner.one@x"), server.voice.DEFAULT_VOICE)
         self.call("POST", "/api/voice/tts", "t-guest", b'{"text": "hi"}')
         self.assertEqual(self.voices_said[-1], "en_US-amy-medium")      # its own voice
         self.call("POST", "/api/voice/tts", "t-guest",
@@ -196,7 +196,7 @@ class Routes(unittest.TestCase):
                          {"zip": None, "own": False})
         status, raw = self.call("POST", "/api/place", "t-owner", b'{"zip": "80202"}')
         self.assertEqual((status, json.loads(raw)), (200, {"zip": "80202", "own": True}))
-        self.assertEqual(server.store.place("owner-one")["zip"], "80202")
+        self.assertEqual(server.store.place("owner.one@x")["zip"], "80202")
         self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": "1234"}')[0], 400)
         self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": 80202}')[0], 400)
         self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": "00000"}')[0], 404)
