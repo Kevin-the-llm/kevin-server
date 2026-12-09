@@ -102,7 +102,7 @@ class Tool(unittest.TestCase):
             self.made.append(a) or (FIRST, b"jpg", [b"first"]))
         # The video list is a fake: no file.
         real_list = srv.video.load_video_list
-        srv.video.load_video_list = lambda path: frozenset({"alex"})
+        srv.video.load_video_list = lambda path: frozenset({"alex@example.com"})
         self.addCleanup(setattr, srv.video, "load_video_list", real_list)
 
     def link(self):
@@ -185,9 +185,9 @@ class Tool(unittest.TestCase):
 
 class VideoList(unittest.TestCase):
     def test_who_may_make_videos(self):
-        allowed = frozenset({"alex"})
+        allowed = frozenset({"alex@example.com"})
         self.assertTrue(video.may_video("boss", "ADMIN", allowed))
-        self.assertTrue(video.may_video("alex", "USER", allowed))
+        self.assertTrue(video.may_video("alex@example.com", "USER", allowed))
         self.assertFalse(video.may_video("guest", "USER", allowed))
         self.assertFalse(video.may_video(None, "ADMIN", allowed))
 

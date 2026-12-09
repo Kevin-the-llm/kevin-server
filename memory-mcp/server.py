@@ -33,14 +33,30 @@ TYPES = ("user", "household", "project", "reference")
 HOUSEHOLD = "household"
 
 
-def _norm_owner(owner: str) -> str:
-    """Owner keys are slugs. Empty or unsluggable input folds to the shared pool.
+def _person_key(email: str) -> str:
+    """A person's key: the whole email address, lower case. Anything that is
+    not one address folds to the shared pool, never to a made-up person."""
+    address = (email or "").strip().lower()
+    local, at_sign, domain = address.partition("@")
+    if not local or not at_sign or not domain or "@" in domain:
+        return HOUSEHOLD
+    if len(address) > 254 or any(character.isspace() for character in address):
+        return HOUSEHOLD
+    return address
 
-    Not _slug(): that one invents a unique name when its input slugs to
-    nothing, which would mint an owner key no account can ever match.
-    """
-    key = re.sub(r"[^a-z0-9]+", "-", (owner or "").strip().lower()).strip("-")[:64]
-    return key or HOUSEHOLD
+
+def _old_person_key(email: str) -> str:
+    """The key used before 0.3.0: the part before the @ as a slug. Only for
+    moving old files to the new key."""
+    local = (email or "").split("@")[0]
+    return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+
+
+def _stored_owner(text: str) -> str:
+    """The owner written in a memory file. Empty means the shared pool. An
+    old key with no @ is kept as it is: no account matches it until it is
+    moved (MEMORY_MOVE_OWNERS)."""
+    return (text or "").strip().lower() or HOUSEHOLD
 
 
 mcp = MCPServer("memory")
@@ -105,7 +121,7 @@ if READER:
 #
 #   X-MCP-Secret   a shared secret (MCP_TRUSTED_SECRET). Proves the caller is
 #                  the chat server.
-#   X-User-Email   the logged-in account. The part before the @ is the owner key.
+#   X-User-Email   the logged-in account. The whole address is the owner key.
 #
 # A caller without the right secret is refused. A missing or empty email
 # FAILS CLOSED to the shared pool.
@@ -132,7 +148,7 @@ def _caller(headers) -> str:
         raise Refused()
     if not hmac.compare_digest(sent.encode(), TRUSTED_SECRET.encode()):
         raise Refused()
-    return _norm_owner(lower_headers.get(USER_HEADER, "").split("@")[0])
+    return _person_key(lower_headers.get(USER_HEADER, ""))
 
 
 def _who(ctx) -> str:
@@ -167,7 +183,7 @@ def _mine(memory: dict, caller: str) -> bool:
 def _owner_for(requested: str, caller: str) -> str:
     """The owner a new or changed fact gets: "household" stays shared, and
     anything else means the caller's own, whatever name the model wrote."""
-    if _norm_owner(requested) == HOUSEHOLD:
+    if _stored_owner(requested) == HOUSEHOLD:
         return HOUSEHOLD
     return caller
 
@@ -230,7 +246,7 @@ def _parse(path: str) -> dict | None:
         "description": meta.get("description", ""),
         "type": _norm_type(meta.get("type", "")),
         # A hand-written file with no `owner:` line is a shared fact.
-        "owner": _norm_owner(meta.get("owner", "")),
+        "owner": _stored_owner(meta.get("owner", "")),
         "content": body.strip(),
     }
 
@@ -268,7 +284,7 @@ def _visible_to(memories: list[dict], owner: str) -> list[dict]:
     pool ONLY, never everything."""
     who = HOUSEHOLD
     if owner:
-        who = _norm_owner(owner)
+        who = owner
     visible = []
     for memory in memories:
         if memory["owner"] in (HOUSEHOLD, who):
@@ -415,9 +431,34 @@ def delete_memory(name: str, ctx: Context = None) -> str:
     return f"Deleted memory '{slug}'."
 
 
+def move_old_owner_keys(emails: list[str]) -> int:
+    """Give each listed person the files still under their old key (the part
+    before the @). Returns how many files changed. Two listed people with
+    the same old key cannot be told apart, so their files are left alone."""
+    people_by_old_key: dict[str, list[str]] = {}
+    for email in emails:
+        new_key = _person_key(email)
+        if new_key == HOUSEHOLD:
+            continue
+        people_by_old_key.setdefault(_old_person_key(email), []).append(new_key)
+    moved = 0
+    for memory in _all():
+        new_keys = people_by_old_key.get(memory["owner"], [])
+        if len(new_keys) != 1:
+            continue
+        slug = _slug(memory["name"])
+        _write_atomic(_path(slug), _render(slug, memory["description"], memory["type"],
+                                           memory["content"], new_keys[0]))
+        moved += 1
+    return moved
+
+
 if __name__ == "__main__":
     if not READER:          # a reader mounts the store read-only
         os.makedirs(MEMORY_DIR, exist_ok=True)
+        moved = move_old_owner_keys(os.environ.get("MEMORY_MOVE_OWNERS", "").split(","))
+        if moved:
+            print("moved %d memories to full-email owner keys" % moved, flush=True)
         _rebuild_index()
     # host/port are `run` kwargs in mcp 2.x, not constructor args. In a
     # container the default 127.0.0.1 means nothing outside the pod can reach

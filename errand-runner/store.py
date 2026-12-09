@@ -77,6 +77,32 @@ def init():
         c.executescript(SCHEMA)
 
 
+OWNER_TABLES = ("errands", "approvals", "sites", "activity", "told", "mutes",
+                "quiet", "places")
+
+
+def move_owner_keys(moves):
+    """Rename owners in every table: {old key: new key}. Returns the rows
+    changed. Safe to run at every start: once moved, nothing matches.
+
+    OR IGNORE: where the new key already has the same row (a site approved
+    twice), the old row stays behind, where no account can reach it.
+    """
+    changed = 0
+    with _lock, _db() as c:
+        for old_key, new_key in sorted(moves.items()):
+            for table in OWNER_TABLES:
+                cursor = c.execute(
+                    "UPDATE OR IGNORE %s SET owner = ? WHERE owner = ?" % table,
+                    (new_key, old_key))
+                changed += cursor.rowcount
+            cursor = c.execute(
+                "UPDATE OR IGNORE voice_choice SET account = ? WHERE account = ?",
+                (new_key, old_key))
+            changed += cursor.rowcount
+    return changed
+
+
 def _errand(row):
     e = dict(row)
     e["params"] = json.loads(e["params"])

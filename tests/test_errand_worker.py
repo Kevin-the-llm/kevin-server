@@ -170,8 +170,8 @@ class Worker(unittest.TestCase):
 class PersonalFacts(unittest.TestCase):
     def test_only_the_owners_marked_lines_are_kept(self):
         listing = ["[user]", "  - wifi: The wifi password is on the fridge.",
-                   "  - passport (alex): Passport renewal is due 2026-11-17.",
-                   "  - gift (sam): Buy a gift by 2026-11-16."]
+                   "  - passport (alex@example.com): Passport renewal is due 2026-11-17.",
+                   "  - gift (sam@example.com): Buy a gift by 2026-11-16."]
         worker.MEMORY_URL = "http://memory.invalid/mcp"
         os.environ["MCP_TRUSTED_SECRET"] = "s"
         seen = {}
@@ -181,12 +181,12 @@ class PersonalFacts(unittest.TestCase):
             return listing
         real, worker._mcp_lines = worker._mcp_lines, fake
         try:
-            self.assertEqual(worker.personal_facts("alex"),
+            self.assertEqual(worker.personal_facts("alex@example.com"),
                              ["Passport renewal is due 2026-11-17."])
-            self.assertEqual(seen["X-User-Email"], "alex@errands.invalid")
-            self.assertEqual(worker.personal_facts("kid"), [])
+            self.assertEqual(seen["X-User-Email"], "alex@example.com")
+            self.assertEqual(worker.personal_facts("kid@example.com"), [])
             os.environ.pop("MCP_TRUSTED_SECRET")
-            self.assertEqual(worker.personal_facts("alex"), [])   # no secret
+            self.assertEqual(worker.personal_facts("alex@example.com"), [])   # no secret
         finally:
             worker._mcp_lines = real
 

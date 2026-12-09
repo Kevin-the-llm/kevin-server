@@ -23,9 +23,17 @@ NUM_CTX = int(os.environ.get("CHECK_NUM_CTX", "65536"))
 
 
 def owner_key(email):
-    """The same key the other servers use: the email's local part as a slug."""
-    local = (email or "").split("@")[0]
-    return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+    """A person's key: the whole email address, lower case. "" when it is
+    not one address. The part before the @ alone is not a person:
+    jane@example.com and jane@other.example are two people."""
+    address = (email or "").strip().lower()
+    local, at_sign, domain = address.partition("@")
+    if not local or not at_sign or not domain or "@" in domain:
+        return ""
+    if len(address) > 254 or any(character.isspace() for character in address):
+        return ""
+    return address
+
 
 
 def caller(headers, secret):

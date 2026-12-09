@@ -8,7 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "home-guard"))
 os.environ["MCP_TRUSTED_SECRET"] = "s3cret"
-os.environ["HOME_OWNERS"] = "owner-one,owner-two"
+os.environ["HOME_OWNERS"] = "owner.one@x,owner.two@x"
 os.environ["HA_TOKEN"] = "ha-token"
 os.environ["HA_MCP_URL"] = "http://homeassistant.invalid:8123/api/mcp"
 
@@ -63,7 +63,7 @@ class Guard(unittest.TestCase):
 
     def test_an_owner_gets_every_tool(self):
         ha = FakeHA()
-        _, _, raw = server.handle(LIST, hdr("Owner.One@example.invalid"), send=ha)
+        _, _, raw = server.handle(LIST, hdr("Owner.One@X"), send=ha)
         self.assertIn("todo__get_items", names(raw))
         ha = FakeHA()
         server.handle(call("todo__get_items"), hdr("owner.two@x"), send=ha)
@@ -164,8 +164,15 @@ class Guard(unittest.TestCase):
             json.loads(raw)
 
     def test_owner_key_matches_the_other_servers(self):
-        self.assertEqual(server.owner_key("Owner.One+x@example.invalid"), "owner-one-x")
-        self.assertEqual(server.owner_key(""), "")
+        self.assertEqual(server.owner_key(" Owner.One+x@Example.invalid "),
+                         "owner.one+x@example.invalid")
+        for not_an_address in ("", "owner-one", "a@b@c", "@x", "a@", "a b@x"):
+            self.assertEqual(server.owner_key(not_an_address), "", not_an_address)
+
+    def test_the_same_name_at_another_domain_is_not_an_owner(self):
+        ha = FakeHA()
+        _, _, raw = server.handle(LIST, hdr("owner.one@other.example"), send=ha)
+        self.assertNotIn("todo__get_items", names(raw))
 
 
 if __name__ == "__main__":

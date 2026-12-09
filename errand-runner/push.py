@@ -21,6 +21,7 @@ import os
 import urllib.parse
 import urllib.request
 
+import people
 import store
 
 TOPICS = os.environ.get("PUSH_TOPICS_FILE", "/secrets/push.json")
@@ -66,11 +67,25 @@ def _topics():
         return {}
 
 
+def topic_of(owner, topics=None):
+    """This owner's entry in the topics file. The file is keyed by email;
+    one still keyed the old way (the part before the @) is read too, as long
+    as no other owner shares that old key."""
+    if topics is None:
+        topics = _topics()
+    if owner in topics:
+        return topics[owner]
+    old_key = people.old_owner_key(owner)
+    if people.old_keys_to_move(people.OWNERS).get(old_key) == owner:
+        return topics.get(old_key)
+    return None
+
+
 def login(owner):
     """(status, body): this person's OWN phone topic and its login, so the
     app on their phone can listen for their nudges. Only the signed-in
     person's topic is ever given out; there is no shared topic."""
-    t = _topics().get(owner)
+    t = topic_of(owner)
     # The phone gets the login that can only READ this one topic. Never the
     # publisher login: that one can send to everybody's topic.
     reader = (t or {}).get("reader") or {}
@@ -104,12 +119,12 @@ def deliver(sender=send):
             continue
         if DRY:
             store.log(owner, "would-push", row["detail"], row["errand"])
-        elif owner not in topics:
+        elif topic_of(owner, topics) is None:
             store.log(owner, "push-skipped", "no phone topic for this person",
                       row["errand"])
         else:
             try:
-                sender(topics[owner], "Kevin", row["detail"])
+                sender(topic_of(owner, topics), "Kevin", row["detail"])
                 store.log(owner, "pushed", row["detail"], row["errand"])
                 sent += 1
             except OSError as e:
