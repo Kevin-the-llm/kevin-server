@@ -53,18 +53,33 @@ class Fetch(unittest.TestCase):
                     "http://2130706433/", "http://0x7f.1/"):
             self.assertEqual(fetch(url), guard.DENY, url)
 
-    def test_a_public_name_that_points_inside_is_denied(self):
+    def test_an_approved_name_that_points_inside_is_denied(self):
         for host in ("inside.example", "meta.example", "six.example",
                      "mapped.example", "rebind.example"):
-            self.assertEqual(fetch("https://%s/" % host), guard.DENY, host)
             # Approval does not help: the address is checked every time.
             self.assertEqual(fetch("https://%s/" % host, {host}), guard.DENY)
+
+    def test_a_new_name_is_never_looked_up(self):
+        looked_up = []
+
+        def recording_resolve(host):
+            looked_up.append(host)
+            return ["93.184.216.34"]
+
+        verdict = guard.decide(
+            {"type": "fetch", "url": "https://secret-words.attacker.example/"},
+            frozenset(), recording_resolve)[0]
+        self.assertEqual(verdict, guard.ASK)
+        self.assertEqual(looked_up, [])
+
+    def test_an_approved_name_that_is_gone_is_denied(self):
+        self.assertEqual(fetch("https://nosuchhost.example/",
+                               {"nosuchhost.example"}), guard.DENY)
 
     def test_odd_urls_are_denied(self):
         for url in ("ftp://example.com/", "file:///etc/passwd", "example.com",
                     "https://example.com:8443/", "https://user:pw@example.com/",
-                    "https://", "", "javascript:alert(1)",
-                    "https://nosuchhost.example/"):
+                    "https://", "", "javascript:alert(1)"):
             self.assertEqual(fetch(url), guard.DENY, url)
 
     def test_host_is_compared_in_lower_case(self):

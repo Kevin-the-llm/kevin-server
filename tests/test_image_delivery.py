@@ -33,6 +33,13 @@ class Delivery(unittest.TestCase):
         self.assertIn("3 images", reply[0])
         self.assertEqual([image.data for image in reply[1:]], [b"a", b"b", b"c"])
 
+    def test_a_caller_without_the_secret_draws_nothing(self):
+        drawn = []
+        self.server._generate = lambda *args, **kwargs: drawn.append(args) or []
+        reply = self.server.generate_image("a red kite", ctx=None)
+        self.assertEqual(reply, self.server.NOT_PROVEN)
+        self.assertEqual(drawn, [])
+
     def test_pictures_travel_as_jpeg(self):
         # Four PNGs in one reply are over LibreChat's 5 MiB line limit.
         reply = self.server._deliver([b"a"])

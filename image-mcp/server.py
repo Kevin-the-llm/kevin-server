@@ -62,6 +62,8 @@ VIDEO_TIMEOUT = int(os.environ.get("VIDEO_TIMEOUT", "900"))  # seconds
 # card for one more minute.
 _VIDEO_LAST = [0, None, None, None]
 
+NOT_PROVEN = "Not allowed: this caller did not prove who it is."
+
 mcp = MCPServer("image")
 
 
@@ -150,7 +152,7 @@ def _with_gpu(job):
 
 @mcp.tool(name="image")
 def generate_image(prompt: str, shape: str = "tall", seed: int = -1,
-                   count: int = OPTIONS):
+                   count: int = OPTIONS, ctx: Context = None):
     """Generate images with the local FLUX image model; they are shown to the
     user automatically. Call this when the user asks to create, draw, generate
     or imagine a picture. By default it draws 4 options of the same prompt, so
@@ -178,6 +180,10 @@ def generate_image(prompt: str, shape: str = "tall", seed: int = -1,
     Optional: `seed` (-1 = random), `count` (1-4 options, default 4). In your
     reply just confirm what you made and invite the user to pick their
     favorite option."""
+    # Only the chat server may use the graphics card: every call unloads
+    # the chat model while it draws.
+    if content_check.caller(_headers(ctx), TRUSTED_SECRET) is None:
+        return NOT_PROVEN
     width, height = _size(shape)
     seed = _random_seed(seed)
     try:
