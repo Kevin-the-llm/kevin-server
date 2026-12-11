@@ -41,6 +41,9 @@ def owners_from(text):
     return frozenset(owners)
 
 
+SYSTEM_KEY = "system"
+
+
 def old_keys_to_move(owners):
     """{old key: new key} for every owner whose old key is theirs alone. Two
     owners with the same old key cannot be told apart, so neither is moved."""
@@ -49,7 +52,8 @@ def old_keys_to_move(owners):
         seen.setdefault(old_owner_key(owner), []).append(owner)
     moves = {}
     for old_key, new_keys in seen.items():
-        if old_key and len(new_keys) == 1:
+        # "system" owns the worker's own log rows, never a person's.
+        if old_key and old_key != SYSTEM_KEY and len(new_keys) == 1:
             moves[old_key] = new_keys[0]
     return moves
 

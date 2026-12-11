@@ -107,5 +107,15 @@ class Search(unittest.TestCase):
         self.assertEqual(S.to_path("  Apollo   11 "), "Apollo_11")
 
 
+class TitlePath(unittest.TestCase):
+    def test_a_title_cannot_step_out_of_the_book(self):
+        def never_called(path, **params):
+            raise AssertionError("asked the server for " + path)
+        real_get = S._get
+        self.addCleanup(setattr, S, "_get", real_get)
+        S._get = never_called
+        self.assertIn("No article", S.read_wikipedia("../../catalog/v2/entries"))
+
+
 if __name__ == "__main__":
     unittest.main()

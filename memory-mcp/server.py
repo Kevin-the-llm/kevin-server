@@ -440,7 +440,11 @@ def move_old_owner_keys(emails: list[str]) -> int:
         new_key = _person_key(email)
         if new_key == HOUSEHOLD:
             continue
-        people_by_old_key.setdefault(_old_person_key(email), []).append(new_key)
+        old_key = _old_person_key(email)
+        # "household@..." would otherwise take every shared fact for itself.
+        if old_key == HOUSEHOLD:
+            continue
+        people_by_old_key.setdefault(old_key, []).append(new_key)
     moved = 0
     for memory in _all():
         new_keys = people_by_old_key.get(memory["owner"], [])

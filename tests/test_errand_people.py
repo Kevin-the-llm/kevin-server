@@ -40,6 +40,9 @@ class Keys(unittest.TestCase):
                                          "sam@other.example"})
         self.assertEqual(moves, {"jane-doe": "jane.doe@example.com"})
 
+    def test_the_workers_own_rows_never_move_to_a_person(self):
+        self.assertEqual(people.old_keys_to_move({"system@example.com"}), {})
+
 
 class Move(unittest.TestCase):
     def test_old_rows_go_to_the_new_key_once(self):

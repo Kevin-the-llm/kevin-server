@@ -82,7 +82,8 @@ class Guard(unittest.TestCase):
     def test_a_todo_call_is_refused_here(self):
         for name in ("todo__get_items", "todo__HassListAddItem",
                      "todo__HassListCompleteItem", "todo__HassListRemoveItem",
-                     "HassListAddItem", "todo_get_items"):
+                     "HassListAddItem", "todo_get_items",
+                     "HassShoppingListAddItem", "intent__HassShoppingListCompleteItem"):
             ha = FakeHA()
             status, _, raw = server.handle(call(name, 7), hdr(), send=ha)
             self.assertEqual(ha.calls, [], name)
