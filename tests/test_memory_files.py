@@ -66,6 +66,12 @@ class Files(unittest.TestCase):
         moved = self.server.move_old_owner_keys(["alex@example.com", "alex@other.example"])
         self.assertEqual(moved, 0)
 
+    def test_shared_facts_never_move_to_a_person(self):
+        path = os.path.join(self.directory, "shared.md")
+        with open(path, "w") as memory_file:
+            memory_file.write("---\nname: shared\ndescription: d\ntype: user\nowner: household\n---\n\nx\n")
+        self.assertEqual(self.server.move_old_owner_keys(["household@example.com"]), 0)
+
     def test_visibility(self):
         memories = [{"owner": "household"}, {"owner": "alex"}, {"owner": "sam"}]
         self.assertEqual(len(self.server._visible_to(memories, "alex")), 2)

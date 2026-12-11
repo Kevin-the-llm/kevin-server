@@ -40,6 +40,11 @@ ALLOW, DENY, ASK = "allow", "deny", "ask"
 BUILTIN_HOSTS = frozenset({"api.weather.gov"})
 WRITE_TARGETS = frozenset({"todo", "calendar", "reminder"})
 PORTS = {"http": 80, "https": 443}
+# IPv6 ranges that carry or stand for an inner address Python does not look
+# at: NAT64, 6to4 and the old site-local range.
+INNER_ADDRESS_NETWORKS = (ipaddress.ip_network("64:ff9b::/96"),
+                          ipaddress.ip_network("2002::/16"),
+                          ipaddress.ip_network("fec0::/10"))
 
 
 def _resolve(host):
@@ -55,6 +60,10 @@ def is_public(addr):
         return False
     if ip.version == 6 and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
+    if ip.version == 6:
+        for network in INNER_ADDRESS_NETWORKS:
+            if ip in network:
+                return False
     return ip.is_global and not ip.is_multicast
 
 

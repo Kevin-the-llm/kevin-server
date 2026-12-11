@@ -75,7 +75,11 @@ def blocked(name):
     lower_name = name.lower()
     if lower_name.startswith(BLOCKED_PREFIXES):
         return True
-    return lower_name.startswith("todo") or "hasslist" in lower_name
+    if lower_name.startswith("todo") or "hasslist" in lower_name:
+        return True
+    # The shopping list is a to-do list with tools of its own
+    # (HassShoppingListAddItem).
+    return "shoppinglist" in lower_name
 
 
 def refuse_call(msg):

@@ -53,6 +53,11 @@ class Fetch(unittest.TestCase):
                     "http://2130706433/", "http://0x7f.1/"):
             self.assertEqual(fetch(url), guard.DENY, url)
 
+    def test_an_ipv6_address_that_wraps_an_inner_one_is_not_public(self):
+        for address in ("64:ff9b::c0a8:101", "2002:c0a8:101::1", "fec0::1"):
+            self.assertFalse(guard.is_public(address), address)
+        self.assertTrue(guard.is_public("2606:2800:220:1::1"))
+
     def test_an_approved_name_that_points_inside_is_denied(self):
         for host in ("inside.example", "meta.example", "six.example",
                      "mapped.example", "rebind.example"):

@@ -321,6 +321,9 @@ def read_wikipedia(title: str, section: str = "", max_chars: int = DEFAULT_CHARS
     title = (title or "").strip()
     if not title:
         return "Give an article title (use search_wikipedia to find one)."
+    # A title is a path under the book: ".." would step out of it.
+    if ".." in title.split("/"):
+        return f"No article titled {title!r}. Try search_wikipedia."
     try:
         status, html = _get(f"/raw/{BOOK}/content/" + urllib.parse.quote(to_path(title)))
         if status == 404:
