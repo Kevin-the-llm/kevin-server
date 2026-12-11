@@ -49,7 +49,7 @@ class Trusted(unittest.TestCase):
         self.assertIn("Planted", self.server.list_memories(ctx=SAM))
 
     def test_cannot_overwrite_someone_elses_fact_by_name(self):
-        reply = self.server.save_memory("Overwritten.", name="alexs", ctx=SAM)
+        reply = self.server.save_memory("Overwritten.", name="alexs", owner="me", ctx=SAM)
         self.assertIn("already in use", reply)
         self.assertIn("shellfish", self.server.list_memories(ctx=ALEX))
 
@@ -64,10 +64,34 @@ class Trusted(unittest.TestCase):
         self.assertIn("passport", self.server.list_memories(ctx=SAM))
         self.assertNotIn("passport", self.server.list_memories(ctx=ALEX))
 
-    def test_own_and_household_facts_can_be_changed(self):
+    def test_own_facts_can_be_changed(self):
         self.assertIn("Updated", self.server.update_memory("sams", content="New.", ctx=SAM))
-        self.assertIn("Updated", self.server.update_memory("shared", content="New.", ctx=SAM))
         self.assertIn("Deleted", self.server.delete_memory("sams", ctx=SAM))
+
+    def test_an_owner_can_change_a_household_fact(self):
+        self.assertIn("Updated", self.server.update_memory("shared", content="New.", ctx=ALEX))
+        self.assertIn("Deleted", self.server.delete_memory("shared", ctx=ALEX))
+
+    def test_only_an_owner_writes_household_facts(self):
+        owners_only = self.server.OWNERS_ONLY
+        for ctx in (SAM, Ctx(None)):
+            self.assertEqual(self.server.save_memory("Planted.", name="planted", ctx=ctx),
+                             owners_only)
+            self.assertEqual(self.server.save_memory("Planted.", name="shared", ctx=ctx),
+                             owners_only)
+            self.assertEqual(self.server.update_memory("shared", content="x", ctx=ctx),
+                             owners_only)
+            self.assertEqual(self.server.delete_memory("shared", ctx=ctx), owners_only)
+        self.assertEqual(self.server.update_memory("sams", owner="household", ctx=SAM),
+                         owners_only)
+        listed = self.server.list_memories(ctx=ALEX)
+        self.assertIn("wifi password", listed)
+        self.assertNotIn("Planted", listed)
+
+    def test_no_owner_list_means_nobody_shares(self):
+        server = load_server("memory_no_owners", tempfile.mkdtemp(), owners="")
+        self.assertEqual(server.save_memory("Shared.", ctx=ALEX), server.OWNERS_ONLY)
+        self.assertIn("Saved", server.save_memory("Mine.", owner="me", ctx=ALEX))
 
     def test_no_email_sees_the_shared_pool_only(self):
         for ctx in (Ctx(None), Ctx(""), Ctx("@example.com")):

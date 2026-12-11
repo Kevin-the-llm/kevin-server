@@ -53,7 +53,11 @@ def stub_mcp():
     sys.modules["mcp.server.mcpserver"] = mcp_server_module
 
 
-def load_server(module_name, memory_directory, secret=SECRET, reader=False):
+OWNERS = "alex@example.com"
+
+
+def load_server(module_name, memory_directory, secret=SECRET, reader=False,
+                owners=OWNERS):
     """Import server.py with its settings pointed at a scratch directory.
 
     The server reads its environment at import time, so the variables are set
@@ -62,6 +66,7 @@ def load_server(module_name, memory_directory, secret=SECRET, reader=False):
     stub_mcp()
     os.environ["MEMORY_DIR"] = memory_directory
     os.environ["MCP_TRUSTED_SECRET"] = secret
+    os.environ["MEMORY_OWNERS"] = owners
     if reader:
         os.environ["MCP_READER"] = "1"
     try:
@@ -73,4 +78,5 @@ def load_server(module_name, memory_directory, secret=SECRET, reader=False):
     finally:
         os.environ.pop("MCP_READER", None)
         os.environ.pop("MCP_TRUSTED_SECRET", None)
+        os.environ.pop("MEMORY_OWNERS", None)
     return server
