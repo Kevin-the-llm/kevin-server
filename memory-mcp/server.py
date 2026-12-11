@@ -180,6 +180,36 @@ def _mine(memory: dict, caller: str) -> bool:
     return memory["owner"] in (HOUSEHOLD, caller)
 
 
+def _owners_from(text: str) -> frozenset:
+    """The people in a comma-separated list of email addresses."""
+    owners = set()
+    for email in (text or "").split(","):
+        key = _person_key(email)
+        if key != HOUSEHOLD:
+            owners.add(key)
+    return frozenset(owners)
+
+
+# Shared facts reach every person's chat and the owners' phones, so only the
+# people listed here may save, change or delete one. Empty: nobody may.
+OWNERS = _owners_from(os.environ.get("MEMORY_OWNERS", ""))
+OWNERS_ONLY = ("Not done. Only an owner of this home can save or change a "
+               "memory the whole household sees. Tell the user exactly that, "
+               "and that they can still save it as their own.")
+
+
+def _may_share(caller: str) -> bool:
+    """May `caller` save, change or delete a shared household fact?"""
+    return caller in OWNERS
+
+
+def _may_change(memory: dict, caller: str) -> bool:
+    """May `caller` change or delete this memory they can see?"""
+    if memory["owner"] == HOUSEHOLD:
+        return _may_share(caller)
+    return memory["owner"] == caller
+
+
 def _owner_for(requested: str, caller: str) -> str:
     """The owner a new or changed fact gets: "household" stays shared, and
     anything else means the caller's own, whatever name the model wrote."""
@@ -328,8 +358,9 @@ def save_memory(content: str, type: str = "user",
       name: OPTIONAL kebab-case id; derived from the content if omitted.
             Reusing an existing name updates that memory.
       description: OPTIONAL one-line summary; the content is used if omitted.
-      owner: "household" (everyone in the house sees it, the default) or
-             "me" for a fact that is only about the person you talk to.
+      owner: "household" (everyone in the house sees it, the default; only
+             an owner of the home may save one) or "me" for a fact that is
+             only about the person you talk to.
     """
     try:
         caller = _who(ctx)
@@ -342,9 +373,12 @@ def save_memory(content: str, type: str = "user",
     slug = _slug(name or content)
     summary = (description or content).strip().splitlines()[0][:200]
     who = _owner_for(owner, caller)
+    if who == HOUSEHOLD and not _may_share(caller):
+        return OWNERS_ONLY
     existing = _parse(_path(slug))
-    # The model cannot overwrite someone else's fact by reusing its name.
-    if existing and not _mine(existing, caller):
+    # The model cannot overwrite someone else's fact, or a shared one the
+    # caller may not change, by reusing its name.
+    if existing and not _may_change(existing, caller):
         return f"The name '{slug}' is already in use. Choose another name."
     _write_atomic(_path(slug), _render(slug, summary, memory_type, content, who))
     _rebuild_index()
@@ -395,6 +429,8 @@ def update_memory(name: str, content: str = "", description: str = "",
     # Someone else's memory answers exactly like a missing one.
     if not existing or not _mine(existing, caller):
         return f"No memory named '{slug}'. Use save_memory to create it."
+    if not _may_change(existing, caller):
+        return OWNERS_ONLY
     new_content = content.strip() or existing["content"]
     new_type = existing["type"]
     if type:
@@ -402,6 +438,8 @@ def update_memory(name: str, content: str = "", description: str = "",
     new_owner = existing["owner"]
     if owner:
         new_owner = _owner_for(owner, caller)
+    if new_owner == HOUSEHOLD and not _may_share(caller):
+        return OWNERS_ONLY
     new_description = (description.strip() or existing["description"]
                        or new_content)
     # One line only: a second line could rewrite the file's header, owner included.
@@ -426,6 +464,8 @@ def delete_memory(name: str, ctx: Context = None) -> str:
         existing = _parse(path)
     if not existing or not _mine(existing, caller):
         return f"No memory named '{slug}'."
+    if not _may_change(existing, caller):
+        return OWNERS_ONLY
     os.remove(path)
     _rebuild_index()
     return f"Deleted memory '{slug}'."

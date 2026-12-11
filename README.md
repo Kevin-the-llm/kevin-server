@@ -109,6 +109,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `MEMORY_DIR` | Where the memory files are kept |
+| `MEMORY_OWNERS` | Email addresses, comma-separated, of the people who may save, change or delete memories the whole household sees. Everyone else reads them and keeps memories of their own. Empty: nobody may write a shared memory (new in 0.3.3) |
 | `MEMORY_MOVE_OWNERS` | Optional: email addresses whose memories under the old key (before 0.3.0) are moved to the new one at start |
 | `MCP_READER` | `1` runs a read-only copy that lists household memories |
 | `MCP_READER_SECRET` | Optional, for the read-only copy: callers must send it as `X-MCP-Secret`. Unset, the copy answers anyone who reaches its port, so keep that port off your network (the chart's NetworkPolicy does) |
