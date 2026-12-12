@@ -19,6 +19,7 @@ building the services themselves.
 | `image-mcp` | Pictures, picture edits and short videos with ComfyUI | 9300 |
 | `memory-mcp` | Facts the household asks Kevin to remember | 9400 |
 | `kiwix-mcp` | Wikipedia answers from an offline Kiwix copy | 9600 |
+| `debug-drop` | Keeps the debug reports a person sends from Kevin Texts or Kevin Email | 9900 |
 
 ## How a caller proves who it is
 
@@ -130,6 +131,17 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `KIWIX_URL` | The kiwix-serve address |
 | `KIWIX_BOOK` | The book name, default `wikipedia` |
 
+### debug-drop
+
+| Variable | Meaning |
+| --- | --- |
+| `CHAT_URL` | The chat server. An upload's Kevin login is checked there (`GET /api/user`) |
+| `READ_KEY_SHA256` | SHA-256 of the key that may list and read reports. Empty = nobody can read |
+| `DATA_DIR` | Where reports are kept, default `/data/reports` |
+
+A report is kept 30 days. Limits: 2 MB a report, 20 a person a day, 200 MB
+in all. A Kevin Email report that holds a mail field is refused.
+
 ## Tests
 
 ```sh
@@ -142,7 +154,7 @@ their settings when they start.
 
 ## Images and releases
 
-`scripts/build-images.sh VERSION` builds all five images. To release, change
+`scripts/build-images.sh VERSION` builds all six images. To release, change
 the number in `VERSION` in a pull request. When it reaches main, the release
 workflow tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>` and
 creates the GitHub release `v<version>`. Deployments pin a version. No
