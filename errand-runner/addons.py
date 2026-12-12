@@ -12,7 +12,8 @@ define any of these functions. All of them are optional.
   nudge_candidates(now, ask)  more nudge candidates for the household. One
                               with a "for" set goes only to those owners.
 
-`api` is the request handler: api._account() and api._who() check the login
+The app doors of add-ons are asked first, so an add-on may also answer a
+built-in door its own way. `api` is the request handler: api._account() and api._who() check the login
 the same way the built-in doors do, and api._send(code, body) answers.
 An add-on that fails to load stops the start, so a typo is never silent.
 """

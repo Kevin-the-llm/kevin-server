@@ -592,6 +592,10 @@ class Api(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             return self.wfile.write(raw)
+        # Before the app's own doors, so an add-on may answer one of them in
+        # its own way. The add-on decides who may call it.
+        if addons.api_get(self, path):
+            return None
         if path == "/api/voice/choice":
             account = self._account()
             if not account:
@@ -604,9 +608,6 @@ class Api(http.server.BaseHTTPRequestHandler):
             if not account:
                 return None
             return self._send(200, {"parent": account in OWNERS})
-        # Before the parents-only check: an add-on decides who may call it.
-        if addons.api_get(self, path):
-            return None
         who = self._who()
         if not who:
             return None
@@ -654,14 +655,14 @@ class Api(http.server.BaseHTTPRequestHandler):
             n = max(0, int(self.headers.get("Content-Length") or 0))
         except ValueError:
             n = 0
+        if addons.api_post(self, self.path.split("?")[0].rstrip("/"), n):
+            return None
         if self._voice(self.path.split("?")[0].rstrip("/"), n):
             return None
         if self.path.split("?")[0].rstrip("/") == "/api/quick":
             return self._quick(n, quick.answer)
         if self.path.split("?")[0].rstrip("/") == "/api/quick/weather":
             return self._quick(n, quick.answer_weather)
-        if addons.api_post(self, self.path.split("?")[0].rstrip("/"), n):
-            return None
         who = self._who()
         if not who:
             return None

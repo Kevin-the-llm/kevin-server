@@ -46,6 +46,9 @@ def make_test_addon():
         mcp.custom_route("/home-log", methods=["POST"])
 
     def api_get(api, path):
+        if path == "/api/voice/role":
+            api._send(200, {"parent": False, "voices": True})
+            return True
         if path != "/api/home/hello":
             return False
         account = api._account()
@@ -162,6 +165,10 @@ class Doors(unittest.TestCase):
     def test_an_add_on_answers_its_own_post(self):
         status, raw = self.call("POST", "/api/home/echo", "t-owner", b"12345")
         self.assertEqual((status, json.loads(raw)), (200, {"size": 5}))
+
+    def test_an_add_on_may_answer_a_built_in_door(self):
+        status, raw = self.call("GET", "/api/voice/role", "t-family")
+        self.assertEqual((status, json.loads(raw)), (200, {"parent": False, "voices": True}))
 
     def test_other_doors_are_unchanged(self):
         self.assertEqual(self.call("GET", "/api/errands", "t-family")[0], 401)
