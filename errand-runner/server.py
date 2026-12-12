@@ -30,6 +30,7 @@ import urllib.request
 
 from mcp.server.mcpserver import Context, MCPServer
 
+import addons
 import apps
 import clock
 import discovery
@@ -523,7 +524,9 @@ class Api(http.server.BaseHTTPRequestHandler):
             except (ha.Unavailable, ValueError) as x:
                 self._send(502, {"error": str(x)})
                 return True
-            self._send(200, {"text": text})
+            heard = {"text": text}
+            heard.update(addons.heard(account, audio))
+            self._send(200, heard)
             return True
         if n > MAX_VOICE_BODY:
             # A long text in JSON (escaped letters) can pass 4 KB; cut short,
@@ -601,6 +604,9 @@ class Api(http.server.BaseHTTPRequestHandler):
             if not account:
                 return None
             return self._send(200, {"parent": account in OWNERS})
+        # Before the parents-only check: an add-on decides who may call it.
+        if addons.api_get(self, path):
+            return None
         who = self._who()
         if not who:
             return None
@@ -654,6 +660,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._quick(n, quick.answer)
         if self.path.split("?")[0].rstrip("/") == "/api/quick/weather":
             return self._quick(n, quick.answer_weather)
+        if addons.api_post(self, self.path.split("?")[0].rstrip("/"), n):
+            return None
         who = self._who()
         if not who:
             return None
@@ -727,6 +735,8 @@ def quiet_request(body):
 
 
 def main():
+    addons.load()
+    addons.setup(mcp)
     store.init()
     moved = store.move_owner_keys(people.old_keys_to_move(OWNERS))
     if moved:

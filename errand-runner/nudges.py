@@ -32,6 +32,7 @@ import os
 import re
 import urllib.request
 
+import addons
 import ha
 import push
 import store
@@ -186,6 +187,12 @@ def gather(now):
             safe(worker.household_facts, []))
 
 
+def for_owner(cands, owner):
+    """The candidates this owner may get. One with a "for" set (from an
+    add-on) goes only to those owners. The rest go to every owner."""
+    return [c for c in cands if "for" not in c or owner in c["for"]]
+
+
 def personal(owner, now, facts=None):
     """Candidates from this owner's own dated memories. Never shared."""
     if facts is None:
@@ -234,6 +241,7 @@ def run(owners, now=None, ask=None, personal_of=personal, adhoc=False,
     events, forecast, todos, facts = gather(now)
     # The weather is kept apart: a person with their own place gets theirs.
     shared = candidates(now, events, [], todos, facts)
+    shared += addons.nudge_candidates(now, ask)
     house_weather = candidates(now, [], forecast, [], [])
     sent = 0
     for owner in sorted(owners):
@@ -246,7 +254,7 @@ def run(owners, now=None, ask=None, personal_of=personal, adhoc=False,
             room -= _slots_left(now)
         if room <= 0:
             continue
-        cands = sorted(shared
+        cands = sorted(for_owner(shared, owner)
                        + weather_for(owner, now, house_weather, forecast_of)
                        + personal_of(owner, now),
                        key=lambda c: c["rank"])
