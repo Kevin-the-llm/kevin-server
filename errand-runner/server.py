@@ -30,6 +30,7 @@ import urllib.request
 
 from mcp.server.mcpserver import Context, MCPServer
 
+import addons
 import apps
 import clock
 import discovery
@@ -523,7 +524,9 @@ class Api(http.server.BaseHTTPRequestHandler):
             except (ha.Unavailable, ValueError) as x:
                 self._send(502, {"error": str(x)})
                 return True
-            self._send(200, {"text": text})
+            heard = {"text": text}
+            heard.update(addons.heard(account, audio))
+            self._send(200, heard)
             return True
         if n > MAX_VOICE_BODY:
             # A long text in JSON (escaped letters) can pass 4 KB; cut short,
@@ -589,6 +592,10 @@ class Api(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             return self.wfile.write(raw)
+        # Before the app's own doors, so an add-on may answer one of them in
+        # its own way. The add-on decides who may call it.
+        if addons.api_get(self, path):
+            return None
         if path == "/api/voice/choice":
             account = self._account()
             if not account:
@@ -648,6 +655,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             n = max(0, int(self.headers.get("Content-Length") or 0))
         except ValueError:
             n = 0
+        if addons.api_post(self, self.path.split("?")[0].rstrip("/"), n):
+            return None
         if self._voice(self.path.split("?")[0].rstrip("/"), n):
             return None
         if self.path.split("?")[0].rstrip("/") == "/api/quick":
@@ -727,6 +736,8 @@ def quiet_request(body):
 
 
 def main():
+    addons.load()
+    addons.setup(mcp)
     store.init()
     moved = store.move_owner_keys(people.old_keys_to_move(OWNERS))
     if moved:

@@ -90,6 +90,16 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `QUIET_FROM`, `QUIET_TO` | The household's quiet hours |
 | `OWN_STORE_INDEX` | Optional: your own F-Droid store's `index-v2.json`, shown before Google Play |
 | `TZ` | Your time zone. Reminders and quiet hours use local time |
+| `ERRAND_ADDONS` | Optional: your own Python modules to load, comma-separated. See below |
+
+#### Add-ons
+
+A feature that only makes sense in your house can live in your own image
+instead of a fork. Build `FROM ghcr.io/kevin-the-llm/errand-runner:<version>`,
+copy your modules next to `server.py`, and name them in `ERRAND_ADDONS`.
+`errand-runner/addons.py` lists the functions a module may define: its own
+app doors, tools on the tool port, extra speech-to-text fields and extra
+nudges. An add-on that fails to load stops the start.
 
 ### image-mcp
 
