@@ -1,0 +1,15 @@
+# The PR title becomes the commit on main, and release-please reads it to
+# pick the next version. Keep the job id "pr-title": the ci-checks ruleset
+# requires the check "pr-title / pr-title".
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    permissions: {}
+    uses: kevin-the-llm/.github/.github/workflows/pr-title.yml@main
