@@ -3,6 +3,7 @@ name: Release
 # Publishes a release when VERSION on main names one that does not exist yet:
 # every image goes to ghcr.io/kevin-the-llm/<service>:<version>, and a GitHub
 # release with the tag v<version> marks the commit. No "latest" tag is pushed.
+# Each image gets signed SLSA build provenance before the release is made.
 on:
   push:
     branches: [main]
@@ -14,8 +15,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: write     # to create the release and its tag
+      contents: read
       packages: write
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+      version: ${{ steps.version.outputs.version }}
+      images: ${{ steps.digests.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,9 +56,34 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: scripts/build-images.sh "$VERSION" --push
 
-      - name: Create the release
+      # The attest job takes the list as JSON: one string per line of the file.
+      - name: List the pushed images by digest
+        id: digests
         if: steps.version.outputs.new == 'true'
+        run: |
+          images_json=$(jq --raw-input . pushed-images.txt | jq --slurp --compact-output .)
+          echo "images=$images_json" >> "$GITHUB_OUTPUT"
+
+  attest:
+    needs: publish
+    if: needs.publish.outputs.new == 'true'
+    permissions:
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+      packages: write
+    uses: kevin-the-llm/.github/.github/workflows/attest-oci.yml@69afb92683e08d2a1bfc7010305e3fa77280f734
+    with:
+      images: ${{ needs.publish.outputs.images }}
+
+  release:
+    needs: [publish, attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write     # to create the release and its tag
+    steps:
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.publish.outputs.version }}
         run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
