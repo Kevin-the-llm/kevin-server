@@ -1,0 +1,37 @@
+# Claude security review, from kevin-the-llm/.github (changes there reach
+# every Kevin repo). Clean -> the security bot approves.
+#
+# Keep the job id "security-review": the check is
+# "security-review / security-review", and the protect-main ruleset requires
+# that name.
+name: Claude security review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# One run per pull request at a time. A new push waits instead of stopping
+# the running review, so a review never leaves comments without its summary.
+concurrency:
+  group: claude-security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  security-review:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: kevin-the-llm/.github/.github/workflows/claude-security-review.yml@main
+    with:
+      project_context: >-
+        Kevin's server-side services (errand runner, MCP servers for memory, image,
+        video, Wikipedia, weather, phone actions and a fenced Home Assistant), shipped
+        as GHCR images on v* tags. Public open-source repo. Watch for prompt-injection
+        paths into tools, auth checks on household data, SSRF, and secrets in images.
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      SECURITY_BOT_CLIENT_ID: ${{ secrets.SECURITY_BOT_CLIENT_ID }}
+      SECURITY_BOT_PRIVATE_KEY: ${{ secrets.SECURITY_BOT_PRIVATE_KEY }}
