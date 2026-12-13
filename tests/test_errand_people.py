@@ -74,10 +74,12 @@ class Discovery(unittest.TestCase):
         env = {"KEVIN_ERRANDS_URL": "https://Errands.example.com/",
                "KEVIN_NTFY_URL": "http://ntfy.example.com",
                "KEVIN_MAIL_URL": "https://user:pw@mail.example.com",
-               "KEVIN_LINKS_URL": "https://links.example.com:8443"}
+               "KEVIN_LINKS_URL": "https://links.example.com:8443",
+               "KEVIN_SECURE_URL": "https://secure.example.com"}
         self.assertEqual(discovery.document(env), {
             "version": 1, "errands": "https://errands.example.com",
-            "links": "https://links.example.com:8443"})
+            "links": "https://links.example.com:8443",
+            "secure": "https://secure.example.com"})
 
     def test_nothing_set_lists_nothing(self):
         self.assertEqual(discovery.document({}), {"version": 1})
