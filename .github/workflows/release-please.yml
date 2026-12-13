@@ -1,0 +1,40 @@
+name: Release PR
+
+# release-please keeps one open "release PR" that bumps the version and
+# CHANGELOG.md from the Conventional Commits on main (fix: patch, feat: minor,
+# "!": major). The release bot opens it, the reviews skip Claude because it
+# changes only version lines, and the merge bot merges it. Then release.yml
+# sees the new version and makes the release, as before.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # A PR opened with the workflow's own token would start no checks, so
+      # the release bot opens it. Its token reaches this repo only.
+      - name: Sign in as the release bot
+        id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.bot.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

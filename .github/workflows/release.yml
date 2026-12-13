@@ -1,6 +1,7 @@
 name: Release
 
-# Publishes a release when VERSION on main names one that does not exist yet:
+# Publishes a release when VERSION on main names one that does not exist yet
+# (release-please bumps VERSION in its release PR, see release-please.yml):
 # every image goes to ghcr.io/kevin-the-llm/<service>:<version>, and a GitHub
 # release with the tag v<version> marks the commit. No "latest" tag is pushed.
 # Each image gets signed SLSA build provenance before the release is made.
@@ -80,10 +81,26 @@ jobs:
     needs: [publish, attest]
     runs-on: ubuntu-latest
     permissions:
-      contents: write     # to create the release and its tag
+      contents: write       # to create the release and its tag
+      pull-requests: write  # to mark the release PR as released
     steps:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.publish.outputs.version }}
         run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
+
+      # release-please opens no new release PR while a merged one still has
+      # "autorelease: pending". This workflow made the release, so mark it.
+      - name: Mark the release PR as released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(any(.labels[]; .name == "autorelease: pending")) | .number')
+          for release_pr in $release_prs; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$release_pr/labels/autorelease:%20pending" > /dev/null
+            gh api "repos/$GITHUB_REPOSITORY/issues/$release_pr/labels" -f "labels[]=autorelease: tagged" > /dev/null
+            echo "Marked PR #$release_pr as released."
+          done

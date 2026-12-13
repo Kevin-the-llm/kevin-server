@@ -152,10 +152,13 @@ their settings when they start.
 
 ## Images and releases
 
-`scripts/build-images.sh VERSION` builds all five images. To release, change
-the number in `VERSION` in a pull request. When it reaches main, the release
-workflow tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>` and
-creates the GitHub release `v<version>`. Deployments pin a version. No
+`scripts/build-images.sh VERSION` builds all five images. Releases are
+automatic: PR titles are Conventional Commits (`fix:`, `feat:`, `feat!:`),
+and release-please keeps a release PR open that bumps `VERSION` and
+`CHANGELOG.md` to match. The merge bot merges that PR with no Claude review.
+When it reaches main, the release workflow tests, publishes
+`ghcr.io/kevin-the-llm/<service>:<version>` and creates the GitHub release
+`v<version>`. Do not change `VERSION` by hand. Deployments pin a version. No
 `latest` tag is published.
 
 ## License
