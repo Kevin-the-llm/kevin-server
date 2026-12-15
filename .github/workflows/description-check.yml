@@ -1,0 +1,23 @@
+# PR description check, from kevin-the-llm/.github (changes there reach
+# every Kevin repo). Fails while the description still has the
+# "Requested by … · project thread" line from Claude project threads.
+#
+# The check is "description / description". To make it block merges, add
+# that name to the protect-main ruleset.
+name: PR description check
+
+on:
+  pull_request:
+    # "edited" re-runs the check when someone fixes the description.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+# A newer run makes an older one pointless, so cancel it.
+concurrency:
+  group: pr-description-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  description:
+    uses: kevin-the-llm/.github/.github/workflows/description-check.yml@main
