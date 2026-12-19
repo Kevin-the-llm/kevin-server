@@ -177,8 +177,10 @@ paths:
     post:
       summary: An easy ask done without the chat model (errand-runner/quick.py).
       description: >
-        The weather now, or one sentence for Home Assistant's built-in
-        Assist agent (no AI): "turn on the TV", "is the office light on".
+        The weather now, a plain timer or alarm ("set a timer for 5
+        minutes", "wake me up at 6:30"), or one sentence for Home
+        Assistant's built-in Assist agent (no AI): "turn on the TV", "is the
+        office light on".
         It reaches only what is exposed to Assist, as the chat does. Anything
         it does not understand or does not fully do is "handled: false", and
         the app asks the chat model as before. Adults only; any other
@@ -201,7 +203,12 @@ paths:
                 properties:
                   handled: {type: boolean}
                   text: {type: string, description: The answer, when handled.}
-                  kind: {type: string, enum: [weather, home]}
+                  kind: {type: string, enum: [weather, clock, home]}
+                  form:
+                    type: string
+                    description: >
+                      For "clock": the clock app's step, the same JSON line
+                      the set_timer and set_alarm tools write.
         "401": {description: Sign in again.}
   /api/quick/weather:
     post:

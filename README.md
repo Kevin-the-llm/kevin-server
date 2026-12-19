@@ -91,6 +91,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `OWN_STORE_INDEX` | Optional: your own F-Droid store's `index-v2.json`, shown before Google Play |
 | `TZ` | Your time zone. Reminders and quiet hours use local time |
 | `ERRAND_ADDONS` | Optional: your own Python modules to load, comma-separated. See below |
+| `QUICK_LOG_MISSES` | `1` prints each ask the quick door (`/api/quick`) could not do, to find phrases to teach Home Assistant. Off by default: it puts what people say in the log |
 
 #### Add-ons
 

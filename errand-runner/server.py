@@ -59,6 +59,8 @@ CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")   # to check an app login
 # Which chat server CHAT_URL is: "librechat" or "openwebui". Each one names
 # the "who is this login" path differently; both answer with an email.
 CHAT_SERVER = os.environ.get("CHAT_SERVER", "librechat")
+# "1": print each ask the quick door could not do, to find phrases to add.
+LOG_QUICK_MISSES = os.environ.get("QUICK_LOG_MISSES", "") == "1"
 WHO_AM_I_PATHS = {"librechat": "/api/user", "openwebui": "/api/v1/auths/"}
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/130.0.0.0 Safari/537.36")
@@ -493,13 +495,18 @@ class Api(http.server.BaseHTTPRequestHandler):
         got = who and answer(text if isinstance(text, str) else "",
                              lambda: worker.weather_now(who))
         if not got:
+            if who and LOG_QUICK_MISSES:
+                # Off by default: it puts what people say in the pod's log.
+                print("quick: not handled: %s" % quick.words(text)[:120], flush=True)
             return self._send(200, {"handled": False})
         if got.get("changed"):
             # What it did in the house, for the Activity tab. A question
             # ("is the TV on") changed nothing, so it is not kept.
             store.log(who, "quick-home", "%s: %s" % (got["detail"], got["text"]))
-        return self._send(200, {"handled": True, "text": got["text"],
-                                "kind": got["kind"]})
+        reply = {"handled": True, "text": got["text"], "kind": got["kind"]}
+        if got.get("form"):
+            reply["form"] = got["form"]
+        return self._send(200, reply)
 
     def _voice(self, path, n):
         """The voice doors: speech to words, words to speech, and the voice

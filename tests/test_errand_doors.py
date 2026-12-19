@@ -255,6 +255,18 @@ class Routes(unittest.TestCase):
         finally:
             server.quick.answer = real
 
+    def test_a_quick_clock_answer_carries_its_form(self):
+        real = server.quick.answer
+        form = '{"device": "clock", "do": "timer", "seconds": 60, "label": ""}'
+        server.quick.answer = lambda text, now: {
+            "text": "A 1 minute timer.", "kind": "clock", "detail": text, "form": form}
+        try:
+            status, raw = self.call("POST", "/api/quick", "t-owner", b'{"text": "timer 1 minute"}')
+            self.assertEqual((status, json.loads(raw)), (200, {
+                "handled": True, "text": "A 1 minute timer.", "kind": "clock", "form": form}))
+        finally:
+            server.quick.answer = real
+
     def test_no_login_gets_401_and_a_bad_length_is_harmless(self):
         self.assertEqual(self.call("POST", "/api/voice/tts", "nobody")[0], 401)
         status, _ = self.call("POST", "/api/voice/tts", "t-guest", length=-1)

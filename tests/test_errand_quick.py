@@ -125,9 +125,15 @@ class House(Fake):
                      "turn on the fan for 30 minutes", "turn on the lights at sunset",
                      "turn on the porch light at night", "turn off the tv at noon",
                      "dont turn off the tv", "do not turn on the lights",
-                     "never turn off the basement tv", "set a timer for five minutes",
+                     "never turn off the basement tv", "set a timer for a few minutes",
                      "turn on the tv for a while", "turn off the lights in half an hour"):
             self.assertIsNone(self.ask(text), text)
+        self.assertEqual(self.sent, [])
+
+    def test_a_timer_is_set_on_the_phone_and_never_reaches_the_house(self):
+        got = self.ask("Set a timer for five minutes")
+        self.assertEqual(got["kind"], "clock")
+        self.assertEqual(json.loads(got["form"])["seconds"], 300)
         self.assertEqual(self.sent, [])
 
     def test_an_empty_or_long_ask_is_not_sent(self):
