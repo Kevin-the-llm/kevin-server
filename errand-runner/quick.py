@@ -24,6 +24,7 @@ the same set the chat's Home Assistant tools see, so nothing new opens up.
 Adults only (server.py), like errands.
 """
 import re
+import time
 
 import ha
 import quick_clock
@@ -102,6 +103,9 @@ NOT_FOR_THE_HOUSE = re.compile(
 # What a small model's rewrite may start with. Locks, doors and covers are
 # left out on purpose: a wrong guess there matters more than a slow answer.
 REWRITE_STARTS = ("turn on ", "turn off ", "set ", "is ")
+# The second ask to the house may take ha.ASSIST_WAIT * 2. It starts only
+# this soon, so the whole door still answers before the app gives up.
+REWRITE_DEADLINE = 3      # seconds since the first ask to the house
 
 
 def done_by_house(got):
@@ -109,7 +113,7 @@ def done_by_house(got):
     None when it did not fully do the ask."""
     if not got:
         return None
-    said, kind, failed = got
+    said, kind, failed, _ = got
     if kind not in ("action_done", "query_answer") or failed or not said:
         return None
     return said, kind == "action_done"
@@ -117,11 +121,12 @@ def done_by_house(got):
 
 def not_understood(got):
     """True when Home Assistant's agent did not understand the sentence at
-    all, so nothing in the house was touched."""
+    all, so nothing in the house was touched. "No such device" is not this:
+    a rewrite could then pick a device the person never named."""
     if not got:
-        return True
-    _, kind, failed = got
-    return kind == "error" and not failed
+        return False
+    _, kind, failed, code = got
+    return kind == "error" and code == "no_intent_match" and not failed
 
 
 def usable_rewrite(t, rewritten):
@@ -142,6 +147,7 @@ def house(t):
     changed something, the sentence it was given), else None."""
     if NOT_FOR_THE_HOUSE.search(t):
         return None
+    started = time.monotonic()
     got = ha.assist(t)
     done = done_by_house(got)
     if done:
@@ -150,6 +156,9 @@ def house(t):
         return None
     command = usable_rewrite(t, quick_rewrite.rewrite(t))
     if not command:
+        return None
+    if time.monotonic() - started > REWRITE_DEADLINE:
+        # Too late: the app might give up and ask the chat model too.
         return None
     done = done_by_house(ha.assist(command))
     if not done:
