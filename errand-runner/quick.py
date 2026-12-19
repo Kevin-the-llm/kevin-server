@@ -6,6 +6,7 @@ about a second, with no model at all.
 
   * The app sends the words here first (POST /api/quick).
   * The weather now: strict patterns below, answered from the forecast.
+  * A timer or an alarm on the phone: plain sentences only (quick_clock.py).
   * Anything else goes to Home Assistant's OWN sentence matcher (its built-in
     Assist agent, no AI): "turn on the TV", "is the office light on", "add
     milk to the shopping list", "where is Ann". It only knows fixed sentence
@@ -22,6 +23,7 @@ Adults only (server.py), like errands.
 import re
 
 import ha
+import quick_clock
 
 # --- words ---------------------------------------------------------------------
 
@@ -122,7 +124,8 @@ def answer_weather(text, forecast_now):
 
 
 def answer(text, forecast_now):
-    """-> {"text", "kind": "weather"|"home", "detail", "changed"?} or None.
+    """-> {"text", "kind": "weather"|"clock"|"home", "detail", "changed"?,
+    "form"?} or None. "form" is the clock app's step, as clock.py writes it.
 
     `forecast_now()` gives weather.now()'s answer (or None). Home Assistant
     trouble is "not mine" too: the model may still manage, or say why not.
@@ -133,6 +136,10 @@ def answer(text, forecast_now):
     if is_weather(t):
         w = forecast_now()
         return {"text": say_weather(w), "kind": "weather", "detail": t} if w else None
+    on_the_clock = quick_clock.answer(text)
+    if on_the_clock:
+        on_the_clock["kind"] = "clock"
+        return on_the_clock
     try:
         got = house(t)
     except ha.Late:
