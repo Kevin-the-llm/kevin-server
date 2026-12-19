@@ -65,6 +65,8 @@ class Alarms(unittest.TestCase):
             "set alarm for 7 in the morning": (7, 0),
             "set an alarm for 9 tonight": (21, 0),
             "set an alarm for 12 am": (0, 0),
+            "set an alarm for 12 tonight": (0, 0),
+            "set an alarm for 10 at night": (22, 0),
             "wake me up at 7": (7, 0),
             "wake me at 5:15": (5, 15),
         }
@@ -76,7 +78,8 @@ class Alarms(unittest.TestCase):
         # "alarm for 7" could be morning or evening: the model asks.
         for text in ("set an alarm for 7", "wake me up at 6:45 tomorrow",
                      "turn off my alarm", "set an alarm for 13 pm",
-                     "set an alarm for 25:00", "what alarms do i have"):
+                     "set an alarm for 25:00", "what alarms do i have",
+                     "set an alarm for 2 at night"):
             self.assertIsNone(quick_clock.answer(text), text)
 
 

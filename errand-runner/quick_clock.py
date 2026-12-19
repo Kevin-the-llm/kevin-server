@@ -99,6 +99,12 @@ def alarm_hour(match):
     hour = int(match.group("hour"))
     half = match.group("half")
     day_part = match.group("day_part")
+    if day_part in ("tonight", "at night") and not half:
+        # "12 tonight" is midnight, and "2 at night" could be 2 am or 2 pm.
+        if hour == 12:
+            return 0
+        if hour < 5:
+            return None
     if day_part == "in the morning":
         half = half or "am"
     elif day_part:
