@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
 
 import ha  # noqa: E402
 import quick  # noqa: E402
+import quick_rewrite  # noqa: E402
 
 SKY = {"sky": "cloudy", "text": "Mostly Cloudy", "temp": 54, "unit": "F",
        "rain_chance": 20, "day": True}
@@ -150,6 +151,57 @@ class House(Fake):
     def test_an_empty_answer_goes_to_the_model(self):
         ha.assist = lambda t: ("", "action_done", [])
         self.assertIsNone(self.ask("turn on the tv"))
+
+
+class Rewrite(Fake):
+    """The small model's rewrite, stood in by a table."""
+    REWRITES = {
+        "make the tv go": "turn on the tv",
+        "unlock the front door": "unlock the front door",
+        "flip the office": "turn on the office lights in 10 minutes",
+        "do the tv thing": "Turn on the TV.",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.rewritten = []
+        self._old_rewrite = quick_rewrite.rewrite
+
+        def rewrite(t):
+            self.rewritten.append(t)
+            return self.REWRITES.get(t)
+        quick_rewrite.rewrite = rewrite
+
+    def tearDown(self):
+        quick_rewrite.rewrite = self._old_rewrite
+        super().tearDown()
+
+    def test_a_rewrite_goes_to_the_same_matcher(self):
+        got = self.ask("make the TV go")
+        self.assertEqual(got["text"], "Turned on the TV")
+        self.assertEqual(got["detail"], "make the tv go (as: turn on the tv)")
+        self.assertEqual(self.sent, ["make the tv go", "turn on the tv"])
+
+    def test_the_rewrite_is_cleaned_like_any_ask(self):
+        self.assertEqual(self.ask("do the tv thing")["text"], "Turned on the TV")
+
+    def test_an_understood_ask_is_never_rewritten(self):
+        self.ask("turn on the tv")
+        self.assertEqual(self.rewritten, [])
+
+    def test_a_partly_done_ask_is_never_rewritten(self):
+        self.assertIsNone(self.ask("turn off all the lights"))
+        self.assertEqual(self.rewritten, [])
+
+    def test_locks_later_and_odd_rewrites_go_to_the_chat_model(self):
+        for text in ("unlock the front door", "flip the office", "sing a song"):
+            self.assertIsNone(self.ask(text), text)
+        self.assertNotIn("unlock the front door", self.sent[1:])
+        self.assertEqual(len(self.sent), 3)
+
+    def test_asks_for_later_never_reach_the_small_model(self):
+        self.assertIsNone(self.ask("make the tv go at 5"))
+        self.assertEqual(self.rewritten, [])
 
 
 class Agent(unittest.TestCase):
