@@ -11,6 +11,9 @@ about a second, with no model at all.
     Assist agent, no AI): "turn on the TV", "is the office light on", "add
     milk to the shopping list", "where is Ann". It only knows fixed sentence
     forms, so it either does the ask or says it did not understand.
+  * When it did not understand, an optional small model may rewrite the ask
+    into one plain sentence for that same matcher (quick_rewrite.py). The
+    small model never acts itself.
   * Anything it does not understand, or does not fully do -- and any doubt --
     is "not mine" (None). The app then asks the chat model, exactly as
     before.
@@ -21,9 +24,11 @@ the same set the chat's Home Assistant tools see, so nothing new opens up.
 Adults only (server.py), like errands.
 """
 import re
+import time
 
 import ha
 import quick_clock
+import quick_rewrite
 
 # --- words ---------------------------------------------------------------------
 
@@ -95,18 +100,70 @@ NOT_FOR_THE_HOUSE = re.compile(
     r"dont|do not|never|not|no longer|stop\w* (?:\w+ )?from)\b")
 
 
-def house(t):
-    """Home Assistant's built-in agent did it: -> (its answer, True when it
-    changed something), else None."""
-    if NOT_FOR_THE_HOUSE.search(t):
-        return None
-    got = ha.assist(t)
+# What a small model's rewrite may start with. Locks, doors and covers are
+# left out on purpose: a wrong guess there matters more than a slow answer.
+REWRITE_STARTS = ("turn on ", "turn off ", "set ", "is ")
+# The second ask to the house may take ha.ASSIST_WAIT * 2. It starts only
+# this soon, so the whole door still answers before the app gives up.
+REWRITE_DEADLINE = 3      # seconds since the first ask to the house
+
+
+def done_by_house(got):
+    """ha.assist's answer -> (its answer, True when it changed something), or
+    None when it did not fully do the ask."""
     if not got:
         return None
-    said, kind, failed = got
+    said, kind, failed, _ = got
     if kind not in ("action_done", "query_answer") or failed or not said:
         return None
     return said, kind == "action_done"
+
+
+def not_understood(got):
+    """True when Home Assistant's agent did not understand the sentence at
+    all, so nothing in the house was touched. "No such device" is not this:
+    a rewrite could then pick a device the person never named."""
+    if not got:
+        return False
+    _, kind, failed, code = got
+    return kind == "error" and code == "no_intent_match" and not failed
+
+
+def usable_rewrite(t, rewritten):
+    """The small model's sentence in our own word form, or None when it is
+    not a plain, new, house-only command."""
+    command = words(rewritten or "")
+    if not command or command == t or len(command) > 120:
+        return None
+    if NOT_FOR_THE_HOUSE.search(command):
+        return None
+    if not command.startswith(REWRITE_STARTS):
+        return None
+    return command
+
+
+def house(t):
+    """Home Assistant's built-in agent did it: -> (its answer, True when it
+    changed something, the sentence it was given), else None."""
+    if NOT_FOR_THE_HOUSE.search(t):
+        return None
+    started = time.monotonic()
+    got = ha.assist(t)
+    done = done_by_house(got)
+    if done:
+        return done[0], done[1], t
+    if not not_understood(got):
+        return None
+    command = usable_rewrite(t, quick_rewrite.rewrite(t))
+    if not command:
+        return None
+    if time.monotonic() - started > REWRITE_DEADLINE:
+        # Too late: the app might give up and ask the chat model too.
+        return None
+    done = done_by_house(ha.assist(command))
+    if not done:
+        return None
+    return done[0], done[1], command
 
 
 # --- the door ------------------------------------------------------------------
@@ -151,4 +208,9 @@ def answer(text, forecast_now):
         return None
     if not got:
         return None
-    return {"text": got[0], "kind": "home", "detail": t, "changed": got[1]}
+    said, changed, sentence = got
+    detail = t
+    if sentence != t:
+        # The Activity tab shows what the house was actually asked.
+        detail = "%s (as: %s)" % (t, sentence)
+    return {"text": said, "kind": "home", "detail": detail, "changed": changed}

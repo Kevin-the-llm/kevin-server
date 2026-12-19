@@ -180,7 +180,8 @@ paths:
         The weather now, a plain timer or alarm ("set a timer for 5
         minutes", "wake me up at 6:30"), or one sentence for Home
         Assistant's built-in Assist agent (no AI): "turn on the TV", "is the
-        office light on".
+        office light on". With QUICK_MODEL set, a small model may first
+        rewrite a sentence that agent did not understand into one it does.
         It reaches only what is exposed to Assist, as the chat does. Anything
         it does not understand or does not fully do is "handled: false", and
         the app asks the chat model as before. Adults only; any other

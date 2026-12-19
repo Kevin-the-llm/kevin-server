@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
 
 import ha  # noqa: E402
 import quick  # noqa: E402
+import quick_rewrite  # noqa: E402
 
 SKY = {"sky": "cloudy", "text": "Mostly Cloudy", "temp": 54, "unit": "F",
        "rain_chance": 20, "day": True}
@@ -23,13 +24,14 @@ SKY = {"sky": "cloudy", "text": "Mostly Cloudy", "temp": 54, "unit": "F",
 class Fake(unittest.TestCase):
     """Home Assistant's built-in agent, stood in by a table of sentences."""
     AGENT = {
-        "turn on the tv": ("Turned on the TV", "action_done", []),
-        "is the office light on": ("No, off", "query_answer", []),
+        "turn on the tv": ("Turned on the TV", "action_done", [], ""),
+        "is the office light on": ("No, off", "query_answer", [], ""),
         "turn off all the lights": ("Turned off the lights", "action_done",
-                                    [{"id": "light.garage_floodlight"}]),
-        "add milk to the shopping list": ("Added milk", "action_done", []),
+                                    [{"id": "light.garage_floodlight"}], ""),
+        "add milk to the shopping list": ("Added milk", "action_done", [], ""),
         "turn on the kitchen lights": (
-            "Sorry, I am not aware of any area called kitchen", "error", []),
+            "Sorry, I am not aware of any area called kitchen", "error", [],
+            "no_valid_targets"),
     }
 
     def setUp(self):
@@ -39,7 +41,7 @@ class Fake(unittest.TestCase):
         def assist(t):
             self.sent.append(t)
             return self.AGENT.get(t, ("Sorry, I couldn't understand that",
-                                      "error", []))
+                                      "error", [], "no_intent_match"))
         ha.assist = assist
 
     def tearDown(self):
@@ -148,8 +150,74 @@ class House(Fake):
         self.assertIsNone(self.ask("turn on the tv"))
 
     def test_an_empty_answer_goes_to_the_model(self):
-        ha.assist = lambda t: ("", "action_done", [])
+        ha.assist = lambda t: ("", "action_done", [], "")
         self.assertIsNone(self.ask("turn on the tv"))
+
+
+class Rewrite(Fake):
+    """The small model's rewrite, stood in by a table."""
+    REWRITES = {
+        "make the tv go": "turn on the tv",
+        "unlock the front door": "unlock the front door",
+        "flip the office": "turn on the office lights in 10 minutes",
+        "do the tv thing": "Turn on the TV.",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.rewritten = []
+        self._old_rewrite = quick_rewrite.rewrite
+
+        def rewrite(t):
+            self.rewritten.append(t)
+            return self.REWRITES.get(t)
+        quick_rewrite.rewrite = rewrite
+
+    def tearDown(self):
+        quick_rewrite.rewrite = self._old_rewrite
+        super().tearDown()
+
+    def test_a_rewrite_goes_to_the_same_matcher(self):
+        got = self.ask("make the TV go")
+        self.assertEqual(got["text"], "Turned on the TV")
+        self.assertEqual(got["detail"], "make the tv go (as: turn on the tv)")
+        self.assertEqual(self.sent, ["make the tv go", "turn on the tv"])
+
+    def test_the_rewrite_is_cleaned_like_any_ask(self):
+        self.assertEqual(self.ask("do the tv thing")["text"], "Turned on the TV")
+
+    def test_an_understood_ask_is_never_rewritten(self):
+        self.ask("turn on the tv")
+        self.assertEqual(self.rewritten, [])
+
+    def test_a_partly_done_ask_is_never_rewritten(self):
+        self.assertIsNone(self.ask("turn off all the lights"))
+        self.assertEqual(self.rewritten, [])
+
+    def test_locks_later_and_odd_rewrites_go_to_the_chat_model(self):
+        for text in ("unlock the front door", "flip the office", "sing a song"):
+            self.assertIsNone(self.ask(text), text)
+        self.assertNotIn("unlock the front door", self.sent[1:])
+        self.assertEqual(len(self.sent), 3)
+
+    def test_an_unknown_device_is_never_rewritten(self):
+        # "No such area": a rewrite could pick a device the person never named.
+        self.assertIsNone(self.ask("turn on the kitchen lights"))
+        self.assertEqual(self.rewritten, [])
+
+    def test_a_late_rewrite_never_reaches_the_house(self):
+        clock = iter([0, quick.REWRITE_DEADLINE + 1])
+        old_monotonic = quick.time.monotonic
+        quick.time.monotonic = lambda: next(clock)
+        try:
+            self.assertIsNone(self.ask("make the tv go"))
+        finally:
+            quick.time.monotonic = old_monotonic
+        self.assertEqual(self.sent, ["make the tv go"])
+
+    def test_asks_for_later_never_reach_the_small_model(self):
+        self.assertIsNone(self.ask("make the tv go at 5"))
+        self.assertEqual(self.rewritten, [])
 
 
 class Agent(unittest.TestCase):
@@ -190,7 +258,7 @@ class Agent(unittest.TestCase):
             "speech": {"plain": {"speech": " Turned on the TV "}},
             "data": {"success": [{"id": "media_player.tv"}], "failed": []}}}).encode())
         self.assertEqual(ha.assist("turn on the tv"),
-                         ("Turned on the TV", "action_done", []))
+                         ("Turned on the TV", "action_done", [], ""))
         # Named, so an AI agent that may be the default is never used.
         self.assertEqual(self.sent, [(
             "http://ha/api/conversation/process",
@@ -201,8 +269,8 @@ class Agent(unittest.TestCase):
         for body in (b"", b"{}", b'{"response": {}}', b'{"response": {"speech": {}}}',
                      b"null"):
             self.answer_with(body)
-            said, kind, failed = ha.assist("x")
-            self.assertEqual((said, failed), ("", []), body)
+            said, kind, failed, code = ha.assist("x")
+            self.assertEqual((said, failed, code), ("", [], ""), body)
             self.assertIsNone(quick.house("x"))
 
     def test_not_sent_is_unavailable_and_the_model_may_try(self):
@@ -228,6 +296,8 @@ class Agent(unittest.TestCase):
         # The app gives the door 15 seconds (lib/api.dart quickPatience); a
         # connect and a read of 5 each fit, so the app never gives up first.
         self.assertLessEqual(ha.ASSIST_WAIT * 2, 15 - 3)
+        # With a rewrite, the second ask starts by REWRITE_DEADLINE at most.
+        self.assertLessEqual(quick.REWRITE_DEADLINE + ha.ASSIST_WAIT * 2, 15 - 1)
 
 
 if __name__ == "__main__":

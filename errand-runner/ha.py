@@ -217,10 +217,11 @@ class Late(Unavailable):
 
 
 def assist(text):
-    """-> (answer, response_type, failed targets).
+    """-> (answer, response_type, failed targets, error code).
 
-    response_type is "action_done", "query_answer" or "error" (for example
-    "no_intent_match": the agent did not understand the sentence).
+    response_type is "action_done", "query_answer" or "error". For an error,
+    the code says which: "no_intent_match" (the agent did not understand the
+    sentence), "no_valid_targets" (no such device), "failed_to_handle", ...
     Raises Unavailable when the sentence never reached Home Assistant, and
     Late when it did but no answer came in time.
     """
@@ -251,5 +252,7 @@ def assist(text):
         raise Late("Home Assistant gave an answer that is not JSON.") from None
     res = (r or {}).get("response") or {}
     said = ((res.get("speech") or {}).get("plain") or {}).get("speech") or ""
-    failed = (res.get("data") or {}).get("failed") or []
-    return str(said).strip()[:300], res.get("response_type"), failed
+    data = res.get("data") or {}
+    failed = data.get("failed") or []
+    code = data.get("code") or ""
+    return str(said).strip()[:300], res.get("response_type"), failed, code
