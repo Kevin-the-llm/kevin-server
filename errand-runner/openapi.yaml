@@ -193,6 +193,12 @@ paths:
               type: object
               properties:
                 text: {type: string, description: What the person said or typed.}
+                clock:
+                  type: boolean
+                  description: >
+                    True when the app runs clock steps. Without it a timer or
+                    alarm ask is "handled: false", so an older app never says
+                    "timer set" without setting one.
       responses:
         "200":
           description: Done here (handled), or not (the app asks the model).

@@ -494,6 +494,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         text = body.get("text") if isinstance(body, dict) else ""
         got = who and answer(text if isinstance(text, str) else "",
                              lambda: worker.weather_now(who))
+        app_runs_clock = isinstance(body, dict) and body.get("clock") is True
+        if got and got["kind"] == "clock" and not app_runs_clock:
+            # An older app would say "timer set" and set nothing.
+            got = None
         if not got:
             if who and LOG_QUICK_MISSES:
                 # Off by default: it puts what people say in the pod's log.

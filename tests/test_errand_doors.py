@@ -261,9 +261,13 @@ class Routes(unittest.TestCase):
         server.quick.answer = lambda text, now: {
             "text": "A 1 minute timer.", "kind": "clock", "detail": text, "form": form}
         try:
-            status, raw = self.call("POST", "/api/quick", "t-owner", b'{"text": "timer 1 minute"}')
+            ask = b'{"text": "timer 1 minute", "clock": true}'
+            status, raw = self.call("POST", "/api/quick", "t-owner", ask)
             self.assertEqual((status, json.loads(raw)), (200, {
                 "handled": True, "text": "A 1 minute timer.", "kind": "clock", "form": form}))
+            # An app that does not say it runs clock steps gets the model.
+            status, raw = self.call("POST", "/api/quick", "t-owner", b'{"text": "timer 1 minute"}')
+            self.assertEqual((status, json.loads(raw)), (200, {"handled": False}))
         finally:
             server.quick.answer = real
 
