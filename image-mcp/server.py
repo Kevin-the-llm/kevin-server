@@ -18,8 +18,9 @@ and LTX 2.3 for video, and serves streamable HTTP on :9300.
     one megapixel, so a request cannot spike VAE-decode VRAM. "tall" and
     "wide" have the shape of a US Letter page, so a picture prints on a whole
     page. The model files are set by IMAGE_UNET, IMAGE_TEXT_ENCODER,
-    IMAGE_VAE and IMAGE_STEPS. FLUX.2 dev also needs IMAGE_GUIDANCE, and can
-    use a turbo LoRA (IMAGE_LORA) to draw in 8 steps.
+    IMAGE_VAE and IMAGE_STEPS, and the number of pictures by IMAGE_OPTIONS.
+    FLUX.2 dev also needs IMAGE_GUIDANCE, and can use a turbo LoRA
+    (IMAGE_LORA) to draw in 8 steps.
 """
 import os
 import threading
@@ -47,7 +48,8 @@ IMAGE_GUIDANCE = float(os.environ.get("IMAGE_GUIDANCE", "0"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434").rstrip("/")
 GPU_SWAP = os.environ.get("GPU_SWAP", "1") != "0"
 # klein sometimes draws an extra arm or leg, and one of four is usually clean,
-# so a request makes four options in one batch.
+# so a request makes four options in one batch. This is also the most a request
+# may ask for, so that a slow model ends before the chat stops waiting.
 OPTIONS = int(os.environ.get("IMAGE_OPTIONS", "4"))
 _GEN_LOCK = threading.Lock()
 HOST = os.environ.get("MCP_HTTP_HOST", "127.0.0.1")
@@ -101,6 +103,15 @@ def _random_seed(seed) -> int:
     if seed < 0:
         seed = random.randint(0, 2**32 - 1)
     return seed
+
+
+def _picture_count(count) -> int:
+    """`count` as an int from 1 to OPTIONS, or OPTIONS when it is missing."""
+    try:
+        count = int(count)
+    except (TypeError, ValueError):
+        return OPTIONS
+    return max(1, min(OPTIONS, count))
 
 
 def _model_loader():
@@ -184,9 +195,9 @@ def generate_image(prompt: str, shape: str = "tall", seed: int = -1,
                    count: int = OPTIONS, ctx: Context = None):
     """Generate images with the local FLUX image model; they are shown to the
     user automatically. Call this when the user asks to create, draw, generate
-    or imagine a picture. By default it draws 4 options of the same prompt, so
-    the user can pick the best one (a small model sometimes draws an extra arm
-    or leg in one of them).
+    or imagine a picture. By default it draws a few options of the same prompt,
+    so the user can pick the best one (a small model sometimes draws an extra
+    arm or leg in one of them).
 
     `prompt`: plain English, 1-3 sentences, main subject and action first.
     Include EVERY element the user asked for in this conversation: when they
@@ -206,19 +217,16 @@ def generate_image(prompt: str, shape: str = "tall", seed: int = -1,
     is wide (a landscape or skyline, a long train, many people side by side,
     a banner) or the user asks for wide or landscape; "square" only when they
     ask for it.
-    Optional: `seed` (-1 = random), `count` (1-4 options, default 4). In your
-    reply just confirm what you made and invite the user to pick their
-    favorite option."""
+    Optional: `seed` (-1 = random), `count` (how many options; leave it out
+    unless the user asks for only one). In your reply just confirm what you
+    made and invite the user to pick their favorite option."""
     # Only the chat server may use the graphics card: every call unloads
     # the chat model while it draws.
     if content_check.caller(_headers(ctx), TRUSTED_SECRET) is None:
         return NOT_PROVEN
     width, height = _size(shape)
     seed = _random_seed(seed)
-    try:
-        count = max(1, min(4, int(count)))
-    except (TypeError, ValueError):
-        count = OPTIONS
+    count = _picture_count(count)
     pngs = _with_gpu(lambda: _generate(prompt, width, height, seed, count))
     return _deliver(pngs)
 
