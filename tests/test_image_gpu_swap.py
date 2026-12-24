@@ -85,6 +85,24 @@ class Swap(unittest.TestCase):
         self.assertEqual(gpu_swap.restore("u", before, o, sleep=lambda s: None), [])
         self.assertEqual(o.models["gemma4:26b"]["size_vram"], 19 * GB)
 
+    def test_the_same_weights_under_another_name_are_redone(self):
+        """Home Assistant asks for gemma4:26b mid-image, and it lands on the
+        CPU. Ollama then answers gemma4:26b-64k (the same weights) from that
+        loaded copy, so the 64k name is not in its list at all."""
+        class SharedWeights(FakeOllama):
+            def __call__(self, base, path, body=None, timeout=10):
+                loads = body and body.get("keep_alive") == -1
+                if loads and "gemma4:26b" in self.models:
+                    return {}
+                return super().__call__(base, path, body, timeout)
+
+        o = SharedWeights([m26(name="gemma4:26b-64k")])
+        before, _ = gpu_swap.unload("u", o, sleep=lambda s: None)
+        o.models["gemma4:26b"] = m26(size_vram=6 * GB)
+        self.assertEqual(gpu_swap.restore("u", before, o, sleep=lambda s: None), [])
+        self.assertEqual(list(o.models), ["gemma4:26b-64k"])
+        self.assertEqual(o.models["gemma4:26b-64k"]["size_vram"], 19 * GB)
+
     def test_a_card_that_frees_late_is_waited_for(self):
         """ComfyUI gives the card back a moment after it says it has. One
         retry lost that race on 2026-11-14 and the chat model stayed at a

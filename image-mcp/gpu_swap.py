@@ -10,10 +10,12 @@ What it does, around one generation:
   2. ask Ollama to unload them, and wait (at most UNLOAD_WAIT) until it has;
   3. -- the caller generates the image --
   4. reload each model with its OWN context length and keep_alive -1, then
-     check it sits fully in VRAM. A chat request that arrives mid-image can load
-     the chat model partly onto the CPU while ComfyUI holds the card; that would
-     stay slow forever (keep_alive -1), so such a model is unloaded and loaded
-     again, up to RELOAD_TRIES times, waiting a little longer each time.
+     check that everything Ollama holds sits fully in VRAM. A chat request that
+     arrives mid-image can load the chat model partly onto the CPU while ComfyUI
+     holds the card; that would stay slow forever (keep_alive -1), so everything
+     is unloaded and the model loaded again, up to RELOAD_TRIES times, waiting a
+     little longer each time. Two names for the same weights share one loaded
+     model, listed under the first name: so every model is checked, not one name.
      ComfyUI gives the card back a moment after it says it has, so one retry
      is not enough.
 
@@ -85,10 +87,12 @@ def _load(base, m, call):
     call(base, "/api/generate", body, timeout=LOAD_TIMEOUT)
 
 
-def _on_gpu(base, name, call):
-    """True when `name` is loaded and all of it sits in VRAM."""
-    now = {x["name"]: x for x in loaded(base, call)}.get(name)
-    return not (now and now["size"] and now["size_vram"] < now["size"])
+def _all_on_gpu(base, call):
+    """True when no loaded model sits partly on the CPU."""
+    for model in loaded(base, call):
+        if model["size_vram"] < model["size"]:
+            return False
+    return True
 
 
 def restore(base, models, call=_call, sleep=time.sleep):
@@ -98,18 +102,14 @@ def restore(base, models, call=_call, sleep=time.sleep):
         try:
             _load(base, m, call)
             for attempt in range(RELOAD_TRIES):
-                if _on_gpu(base, m["name"], call):
+                if _all_on_gpu(base, call):
                     break
                 # Loaded partly on the CPU while the image held the card.
-                call(base, "/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
-                for _ in range(150):
-                    if m["name"] not in {x["name"] for x in loaded(base, call)}:
-                        break
-                    sleep(0.2)
+                unload(base, call, sleep)
                 sleep(RELOAD_WAITS[min(attempt, len(RELOAD_WAITS) - 1)])
                 _load(base, m, call)
             else:
-                if not _on_gpu(base, m["name"], call):
+                if not _all_on_gpu(base, call):
                     problems.append("%s still partly on the CPU" % m["name"])
         except Exception as e:
             problems.append("%s: %s" % (m["name"], type(e).__name__))
