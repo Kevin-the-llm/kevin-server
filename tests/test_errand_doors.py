@@ -236,9 +236,25 @@ class Routes(unittest.TestCase):
             server.quick.house = real_house
             server.worker.weather_now = real_weather
 
+    def test_only_an_open_phone_learns_where_the_weather_is_for(self):
+        shown = []
+        real = server.worker.weather_card
+
+        def weather_card(who, day, days, show_town):
+            shown.append((day, days, show_town))
+            return {"text": "It is 18°F.", "form": "{}"}
+        server.worker.weather_card = weather_card
+        self.addCleanup(setattr, server.worker, "weather_card", real)
+        for path in ("/api/quick", "/api/quick/weather"):
+            status, raw = self.call("POST", path, "t-owner", b'{"text": "weather"}')
+            self.assertEqual((status, json.loads(raw)), (200, {
+                "handled": True, "text": "It is 18°F.", "kind": "weather",
+                "form": "{}"}))
+        self.assertEqual(shown, [("today", 1, True), ("today", 1, False)])
+
     def test_quick_asks_are_for_owners_and_never_sign_a_guest_out(self):
         real = server.quick.answer
-        server.quick.answer = lambda text, now: (
+        server.quick.answer = lambda text, now, card: (
             {"text": "Done.", "kind": "home", "detail": text, "changed": True} if text == "office lights on" else None)
         try:
             ask = b'{"text": "office lights on"}'
@@ -258,7 +274,7 @@ class Routes(unittest.TestCase):
     def test_a_quick_clock_answer_carries_its_form(self):
         real = server.quick.answer
         form = '{"device": "clock", "do": "timer", "seconds": 60, "label": ""}'
-        server.quick.answer = lambda text, now: {
+        server.quick.answer = lambda text, now, card: {
             "text": "A 1 minute timer.", "kind": "clock", "detail": text, "form": form}
         try:
             ask = b'{"text": "timer 1 minute", "clock": true}'

@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 import checks
+import forecast
 import guard
 import ha
 import people
@@ -97,7 +98,7 @@ _public_opener = urllib.request.build_opener(
     _PublicOnlyHTTPHandler, _PublicOnlyHTTPSHandler)
 
 
-def fetch(url, approved):
+def fetch(url, approved, timeout=20):
     """The text of a public web page. Every hop of a redirect goes through the
     guard again, so a public page cannot bounce the runner into the house."""
     for hop in range(4):
@@ -109,7 +110,7 @@ def fetch(url, approved):
                           guard.host_of(url), reason)
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         try:
-            with _public_opener.open(req, timeout=20) as r:
+            with _public_opener.open(req, timeout=timeout) as r:
                 return r.read(MAX_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             where = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
@@ -182,6 +183,17 @@ def place_key(owner):
 def weather_now(owner):
     """weather.now() for this person's place, cached under that place."""
     return weather.now(World(owner).forecast, place=place_key(owner))
+
+
+def weather_card(owner, city="", region="", day="today", days=1, show_town=True):
+    """forecast.look() for this person: a named city, else their own place."""
+    if WEATHER_URL:
+        # A QA run has no internet, and its fake service has no hours.
+        raise forecast.NoForecast("There is no forecast service here.")
+    return forecast.look(
+        # Short: the quick door must answer before the app gives up on it.
+        lambda url: fetch(url, forecast.HOSTS, timeout=4),
+        lambda: where(owner), city, region, day, days, show_town=show_town)
 
 
 def household_facts():

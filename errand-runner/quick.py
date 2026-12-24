@@ -5,7 +5,8 @@ tool, picks one, then writes the answer. This file answers easy asks in
 about a second, with no model at all.
 
   * The app sends the words here first (POST /api/quick).
-  * The weather now: strict patterns below, answered from the forecast.
+  * The weather at home, now or on a coming day: strict patterns below,
+    answered from the forecast, with a card for the app (forecast.py).
   * A timer or an alarm on the phone: plain sentences only (quick_clock.py).
   * Anything else goes to Home Assistant's OWN sentence matcher (its built-in
     Assist agent, no AI): "turn on the TV", "is the office light on", "add
@@ -46,8 +47,8 @@ def words(text):
 
 
 # --- weather -------------------------------------------------------------------
-# Only "now" and "today" at home. The forecast here is the current period, so
-# "tomorrow", "this weekend" or "in Chicago" are not matched and go to the model.
+# Only at home: "in Chicago" is not matched and goes to the model, which picks
+# the same cards with its show_weather tool.
 
 _NOW = r"(?: (?:today|now|right now|outside|out there|out|this morning|this afternoon))?"
 WEATHER = [re.compile("^" + p + "$") for p in (
@@ -63,6 +64,61 @@ WEATHER = [re.compile("^" + p + "$") for p in (
 
 def is_weather(t):
     return any(p.match(t) for p in WEATHER)
+
+
+_ASK = r"(?:(?:whats|what is|what will|hows|how is|show me|give me|tell me|get) )?"
+_THE_WEATHER = r"(?:the )?(?:weather forecast|weather|forecast)(?: be)?(?: like)?"
+_DAY = (r"(?P<day>today|tonight|tomorrow|monday|tuesday|wednesday|thursday|"
+        r"friday|saturday|sunday)")
+FORECAST_ONE_DAY = [re.compile("^" + p + "$") for p in (
+    _ASK + _THE_WEATHER + r" (?:for |on )?" + _DAY,
+    _ASK + r"(?:the )?" + _DAY + r"s (?:weather forecast|weather|forecast)",
+    r"(?:will it|is it going to) (?:rain|snow) (?:on )?" + _DAY,
+)]
+FORECAST_WEEKEND = [re.compile("^" + p + "$") for p in (
+    _ASK + _THE_WEATHER + r" (?:for |on |over )?(?:this |the )?weekend",
+    r"(?:will it|is it going to) (?:rain|snow) (?:this|on the|over the) weekend",
+)]
+FORECAST_WEEK = [re.compile("^" + p + "$") for p in (
+    _ASK + r"(?:the )?(?:weather )?forecast",
+    _ASK + _THE_WEATHER + r" (?:for |over )?(?:this|the) week",
+    _ASK + r"(?:the )?(?:weekly|week) (?:weather )?forecast",
+    r"(?:will it|is it going to) (?:rain|snow) this week",
+)]
+FORECAST_SOME_DAYS = [re.compile("^" + p + "$") for p in (
+    _ASK + r"(?:the |a )?(?P<count>[a-z]+|\d+) days? (?:weather )?forecast",
+    _ASK + _THE_WEATHER + r" (?:for |over )?the next (?P<count>[a-z]+|\d+) days",
+)]
+MAX_FORECAST_DAYS = 16
+
+
+def first_match(patterns, t):
+    """The match of the first pattern that takes the whole sentence, or None."""
+    for pattern in patterns:
+        found = pattern.match(t)
+        if found:
+            return found
+    return None
+
+
+def forecast_span(t):
+    """(first day, how many days) that a weather ask is about, or None when
+    it is not a plain weather ask about home."""
+    if is_weather(t):
+        return "today", 1
+    one_day = first_match(FORECAST_ONE_DAY, t)
+    if one_day:
+        return one_day.group("day"), 1
+    if first_match(FORECAST_WEEKEND, t):
+        return "weekend", 2
+    if first_match(FORECAST_WEEK, t):
+        return "today", 7
+    some_days = first_match(FORECAST_SOME_DAYS, t)
+    if some_days:
+        count = quick_clock.number(some_days.group("count"))
+        if count and count <= MAX_FORECAST_DAYS:
+            return "today", count
+    return None
 
 
 def say_weather(w):
@@ -168,31 +224,53 @@ def house(t):
 
 # --- the door ------------------------------------------------------------------
 
-def answer_weather(text, forecast_now):
-    """The weather now, for a phone that is locked: -> the same shape as
-    answer(), or None. It never asks the house, whatever the words are."""
-    t = words(text)
-    if not t or len(t) > 120 or not is_weather(t):
+def weather_answer(t, forecast_now, weather_card):
+    """A plain weather ask -> the same shape as answer(), or None."""
+    span = forecast_span(t)
+    if not span:
         return None
+    day, days = span
+    found = weather_card(day, days)
+    if found:
+        return {"text": found["text"], "kind": "weather", "detail": t,
+                "form": found["form"]}
+    if not is_weather(t):
+        return None
+    # No card now: the weather at this moment still has its one sentence.
     w = forecast_now()
     if not w:
         return None
     return {"text": say_weather(w), "kind": "weather", "detail": t}
 
 
-def answer(text, forecast_now):
-    """-> {"text", "kind": "weather"|"clock"|"home", "detail", "changed"?,
-    "form"?} or None. "form" is the clock app's step, as clock.py writes it.
+def no_card(_day, _days):
+    """Stands in when the caller has no weather cards."""
+    return None
 
-    `forecast_now()` gives weather.now()'s answer (or None). Home Assistant
+
+def answer_weather(text, forecast_now, weather_card=no_card):
+    """The weather, for a phone that is locked: -> the same shape as
+    answer(), or None. It never asks the house, whatever the words are."""
+    t = words(text)
+    if not t or len(t) > 120:
+        return None
+    return weather_answer(t, forecast_now, weather_card)
+
+
+def answer(text, forecast_now, weather_card=no_card):
+    """-> {"text", "kind": "weather"|"clock"|"home", "detail", "changed"?,
+    "form"?} or None. "form" is the clock app's step, as clock.py writes it, or
+    the weather card, as forecast.py writes it.
+
+    `forecast_now()` gives weather.now()'s answer (or None), and
+    `weather_card(day, days)` forecast.look()'s (or None). Home Assistant
     trouble is "not mine" too: the model may still manage, or say why not.
     """
     t = words(text)
     if not t or len(t) > 120:
         return None
-    if is_weather(t):
-        w = forecast_now()
-        return {"text": say_weather(w), "kind": "weather", "detail": t} if w else None
+    if forecast_span(t):
+        return weather_answer(t, forecast_now, weather_card)
     on_the_clock = quick_clock.answer(text)
     if on_the_clock:
         on_the_clock["kind"] = "clock"
