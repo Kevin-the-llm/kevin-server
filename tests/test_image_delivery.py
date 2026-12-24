@@ -51,6 +51,17 @@ class Delivery(unittest.TestCase):
         for missing in (-1, "x", None):
             self.assertGreaterEqual(self.server._random_seed(missing), 0)
 
+    def test_a_request_never_makes_more_than_the_set_number(self):
+        usual_number = self.server.OPTIONS
+        self.server.OPTIONS = 2
+        try:
+            self.assertEqual(self.server._picture_count(4), 2)
+            self.assertEqual(self.server._picture_count(1), 1)
+            self.assertEqual(self.server._picture_count(0), 1)
+            self.assertEqual(self.server._picture_count("many"), 2)
+        finally:
+            self.server.OPTIONS = usual_number
+
 
 class Workflow(unittest.TestCase):
     def test_every_link_points_at_a_real_node(self):
