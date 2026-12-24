@@ -69,6 +69,25 @@ class Workflow(unittest.TestCase):
         self.assertEqual(workflow["1"]["inputs"]["unet_name"], "flux-2-klein-9b.safetensors")
         self.assertEqual(workflow["2"]["inputs"]["clip_name"], "qwen_3_8b.safetensors")
 
+    def test_klein_gets_no_lora_and_no_guidance(self):
+        server = load_server()
+        workflow = server._build_workflow("a cat", 880, 1136, 1, 4)
+        self.assertEqual(workflow["1"]["class_type"], "UNETLoader")
+        self.assertEqual(workflow["9"]["inputs"], {"model": ["1", 0], "conditioning": ["4", 0]})
+
+    def test_flux2_dev_gets_its_loader_lora_and_guidance(self):
+        server = load_server()
+        server.IMAGE_UNET = "flux2-dev-Q4_K_M.gguf"
+        server.IMAGE_LORA = "turbo.safetensors"
+        server.IMAGE_GUIDANCE = 4.0
+        draw = server._build_workflow("a cat", 880, 1136, 1, 4)
+        edit = server._edit_workflow("a blue hat", "edits/x.png", 1, 2)
+        for workflow, conditioning in ((draw, ["4", 0]), (edit, ["23", 0])):
+            self.assertEqual(workflow["1"]["class_type"], "UnetLoaderGGUF")
+            self.assertEqual(workflow["9"]["inputs"], {"model": ["30", 0], "conditioning": ["31", 0]})
+            self.assertEqual(workflow["30"]["inputs"]["model"], ["1", 0])
+            self.assertEqual(workflow["31"]["inputs"]["conditioning"], conditioning)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

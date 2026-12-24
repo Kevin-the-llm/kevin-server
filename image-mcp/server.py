@@ -2,7 +2,7 @@
 """
 image-mcp -- the MCP server behind Kevin's `image`, `edit` and `video` tools.
 
-It drives a ComfyUI instance running FLUX.2 klein (9B by default) for pictures
+It drives a ComfyUI instance running FLUX.2 (klein 9B by default) for pictures
 and LTX 2.3 for video, and serves streamable HTTP on :9300.
 
   * The chat model writes the prompt. FLUX.2 klein is distilled for 4 steps
@@ -18,7 +18,8 @@ and LTX 2.3 for video, and serves streamable HTTP on :9300.
     one megapixel, so a request cannot spike VAE-decode VRAM. "tall" and
     "wide" have the shape of a US Letter page, so a picture prints on a whole
     page. The model files are set by IMAGE_UNET, IMAGE_TEXT_ENCODER,
-    IMAGE_VAE and IMAGE_STEPS.
+    IMAGE_VAE and IMAGE_STEPS. FLUX.2 dev also needs IMAGE_GUIDANCE, and can
+    use a turbo LoRA (IMAGE_LORA) to draw in 8 steps.
 """
 import os
 import threading
@@ -40,6 +41,9 @@ IMAGE_UNET = os.environ.get("IMAGE_UNET", "flux-2-klein-9b.safetensors")
 IMAGE_TEXT_ENCODER = os.environ.get("IMAGE_TEXT_ENCODER", "qwen_3_8b.safetensors")
 IMAGE_VAE = os.environ.get("IMAGE_VAE", "flux2-vae.safetensors")
 IMAGE_STEPS = int(os.environ.get("IMAGE_STEPS", "4"))   # klein is distilled for 4
+IMAGE_LORA = os.environ.get("IMAGE_LORA", "")
+# klein takes no guidance, so 0 leaves it out. FLUX.2 dev wants about 4.
+IMAGE_GUIDANCE = float(os.environ.get("IMAGE_GUIDANCE", "0"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434").rstrip("/")
 GPU_SWAP = os.environ.get("GPU_SWAP", "1") != "0"
 # klein sometimes draws an extra arm or leg, and one of four is usually clean,
@@ -99,12 +103,37 @@ def _random_seed(seed) -> int:
     return seed
 
 
+def _model_loader():
+    """The node that loads IMAGE_UNET. A .gguf file needs the ComfyUI-GGUF
+    custom node."""
+    if IMAGE_UNET.endswith(".gguf"):
+        return {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": IMAGE_UNET}}
+    return {"class_type": "UNETLoader",
+            "inputs": {"unet_name": IMAGE_UNET, "weight_dtype": "default"}}
+
+
+def _add_model_options(workflow):
+    """Put the LoRA and the guidance, when they are set, in front of the
+    guider (node 9)."""
+    guider = workflow["9"]["inputs"]
+    if IMAGE_LORA:
+        workflow["30"] = {"class_type": "LoraLoaderModelOnly",
+                          "inputs": {"model": guider["model"], "lora_name": IMAGE_LORA,
+                                     "strength_model": 1.0}}
+        guider["model"] = ["30", 0]
+    if IMAGE_GUIDANCE:
+        workflow["31"] = {"class_type": "FluxGuidance",
+                          "inputs": {"conditioning": guider["conditioning"],
+                                     "guidance": IMAGE_GUIDANCE}}
+        guider["conditioning"] = ["31", 0]
+    return workflow
+
+
 def _build_workflow(prompt, width, height, seed, count=1):
-    """FLUX.2 text-to-image graph in ComfyUI API format. klein is guidance-
-    distilled: no negative prompt, cfg 1 (BasicGuider), 4 euler steps."""
-    return {
-        "1": {"class_type": "UNETLoader",
-              "inputs": {"unet_name": IMAGE_UNET, "weight_dtype": "default"}},
+    """FLUX.2 text-to-image graph in ComfyUI API format: no negative prompt,
+    cfg 1 (BasicGuider), euler steps."""
+    return _add_model_options({
+        "1": _model_loader(),
         "2": {"class_type": "CLIPLoader",
               "inputs": {"clip_name": IMAGE_TEXT_ENCODER, "type": "flux2"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": IMAGE_VAE}},
@@ -125,7 +154,7 @@ def _build_workflow(prompt, width, height, seed, count=1):
                "inputs": {"samples": ["10", 0], "vae": ["3", 0]}},
         "12": {"class_type": "SaveImage",
                "inputs": {"filename_prefix": "mcp", "images": ["11", 0]}},
-    }
+    })
 
 
 def _free_vram(client):
@@ -305,9 +334,8 @@ def _edit_workflow(change, picture, seed, count):
     """FLUX.2 edit graph: the sent photo is the reference latent, and the
     new picture keeps its shape (about one megapixel, sides a multiple of
     16). Results are PreviewImage, so nothing lands in output/."""
-    return {
-        "1": {"class_type": "UNETLoader",
-              "inputs": {"unet_name": IMAGE_UNET, "weight_dtype": "default"}},
+    return _add_model_options({
+        "1": _model_loader(),
         "2": {"class_type": "CLIPLoader",
               "inputs": {"clip_name": IMAGE_TEXT_ENCODER, "type": "flux2"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": IMAGE_VAE}},
@@ -335,7 +363,7 @@ def _edit_workflow(change, picture, seed, count):
         "11": {"class_type": "VAEDecode",
                "inputs": {"samples": ["10", 0], "vae": ["3", 0]}},
         "12": {"class_type": "PreviewImage", "inputs": {"images": ["11", 0]}},
-    }
+    })
 
 
 @mcp.tool(name="edit")
