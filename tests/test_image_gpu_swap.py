@@ -103,6 +103,22 @@ class Swap(unittest.TestCase):
         self.assertEqual(list(o.models), ["gemma4:26b-64k"])
         self.assertEqual(o.models["gemma4:26b-64k"]["size_vram"], 19 * GB)
 
+    def test_a_retry_brings_every_model_back(self):
+        o = FakeOllama([m26(), m26(name="embedder", ctx=2048)])
+        before, _ = gpu_swap.unload("u", o, sleep=lambda s: None)
+
+        def second_load_lands_badly(base, path, body=None, timeout=10):
+            loads = [b for p, b in o.calls if b and b.get("keep_alive") == -1]
+            if body and body.get("keep_alive") == -1 and len(loads) == 1:
+                o.busy_gpu = 1
+            return o(base, path, body, timeout)
+
+        self.assertEqual(gpu_swap.restore("u", before, second_load_lands_badly, sleep=lambda s: None), [])
+        self.assertEqual(sorted(o.models), ["embedder", "gemma4:26b"])
+        self.assertEqual(o.models["embedder"]["ctx"], 2048)
+        for model in o.models.values():
+            self.assertEqual(model["size_vram"], 19 * GB)
+
     def test_a_card_that_frees_late_is_waited_for(self):
         """ComfyUI gives the card back a moment after it says it has. One
         retry lost that race on 2026-11-14 and the chat model stayed at a

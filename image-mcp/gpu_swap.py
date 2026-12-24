@@ -13,7 +13,7 @@ What it does, around one generation:
      check that everything Ollama holds sits fully in VRAM. A chat request that
      arrives mid-image can load the chat model partly onto the CPU while ComfyUI
      holds the card; that would stay slow forever (keep_alive -1), so everything
-     is unloaded and the model loaded again, up to RELOAD_TRIES times, waiting a
+     is unloaded and every model loaded again, up to RELOAD_TRIES times, waiting a
      little longer each time. Two names for the same weights share one loaded
      model, listed under the first name: so every model is checked, not one name.
      ComfyUI gives the card back a moment after it says it has, so one retry
@@ -87,30 +87,42 @@ def _load(base, m, call):
     call(base, "/api/generate", body, timeout=LOAD_TIMEOUT)
 
 
-def _all_on_gpu(base, call):
-    """True when no loaded model sits partly on the CPU."""
+def _load_all(base, models, call):
+    """Load every model, also when one fails. -> list of problems."""
+    problems = []
+    for model in models:
+        try:
+            _load(base, model, call)
+        except Exception as error:
+            problems.append("%s: %s" % (model["name"], type(error).__name__))
+    return problems
+
+
+def _on_cpu(base, call):
+    """The names of the loaded models that sit partly on the CPU."""
+    names = []
     for model in loaded(base, call):
         if model["size_vram"] < model["size"]:
-            return False
-    return True
+            names.append(model["name"])
+    return names
 
 
 def restore(base, models, call=_call, sleep=time.sleep):
     """Reload `models` (from unload()) fully onto the GPU. -> list of problems."""
-    problems = []
-    for m in models:
-        try:
-            _load(base, m, call)
-            for attempt in range(RELOAD_TRIES):
-                if _all_on_gpu(base, call):
-                    break
-                # Loaded partly on the CPU while the image held the card.
-                unload(base, call, sleep)
-                sleep(RELOAD_WAITS[min(attempt, len(RELOAD_WAITS) - 1)])
-                _load(base, m, call)
-            else:
-                if not _all_on_gpu(base, call):
-                    problems.append("%s still partly on the CPU" % m["name"])
-        except Exception as e:
-            problems.append("%s: %s" % (m["name"], type(e).__name__))
+    if not models:
+        return []
+    problems = _load_all(base, models, call)
+    try:
+        for wait in RELOAD_WAITS[:RELOAD_TRIES]:
+            if not _on_cpu(base, call):
+                return problems
+            # Loaded partly on the CPU while the image held the card.
+            unload(base, call, sleep)
+            sleep(wait)
+            problems = _load_all(base, models, call)
+        for name in _on_cpu(base, call):
+            problems.append("%s still partly on the CPU" % name)
+    except Exception as error:
+        if not problems:
+            problems.append("could not check the models: %s" % type(error).__name__)
     return problems
