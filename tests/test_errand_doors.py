@@ -302,6 +302,19 @@ class Routes(unittest.TestCase):
         finally:
             server.quick.answer = real
 
+    def test_any_signed_in_account_can_ask_if_kevin_should_think(self):
+        real = server.effort.should_think
+        server.effort.should_think = lambda text: text != "good morning"
+        self.addCleanup(setattr, server.effort, "should_think", real)
+        easy = b'{"text": "good morning"}'
+        for login in ("t-owner", "t-guest"):
+            status, raw = self.call("POST", "/api/effort", login, easy)
+            self.assertEqual((status, json.loads(raw)), (200, {"think": False}))
+        for body in (b'{"text": "plan my week"}', b"[1]", b"not json"):
+            status, raw = self.call("POST", "/api/effort", "t-owner", body)
+            self.assertEqual((status, json.loads(raw)), (200, {"think": True}))
+        self.assertEqual(self.call("POST", "/api/effort", "nobody", easy)[0], 401)
+
     def test_no_login_gets_401_and_a_bad_length_is_harmless(self):
         self.assertEqual(self.call("POST", "/api/voice/tts", "nobody")[0], 401)
         status, _ = self.call("POST", "/api/voice/tts", "t-guest", length=-1)
