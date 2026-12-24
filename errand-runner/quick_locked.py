@@ -54,10 +54,12 @@ def is_safe_entity(entity_id):
 
 def judge(preview):
     """ha.preview's answer -> SAFE, NEEDS_UNLOCK or NOT_UNDERSTOOD."""
-    if not preview or not preview.get("match"):
-        # Home Assistant may still guess at such a sentence, and the guess
-        # can be a lock. So it must never be sent as it is.
+    if not preview:
         return NOT_UNDERSTOOD
+    if not preview.get("match"):
+        # No such device or room. Home Assistant would guess, and the guess
+        # can be a lock. A rewrite could pick a device nobody named.
+        return NEEDS_UNLOCK
     # A sentence trigger of an automation has no intent: it can do anything.
     intent = (preview.get("intent") or {}).get("name")
     if intent in SAFE_INTENTS:

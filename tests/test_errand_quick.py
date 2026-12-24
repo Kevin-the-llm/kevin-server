@@ -327,6 +327,11 @@ class LockedPhone(Fake):
         self.assertIsNone(self.ask("do the hallway"))
         self.assertEqual(self.sent, ["turn on the tv"])
 
+    def test_an_unknown_device_is_never_rewritten(self):
+        self.rewrites = {"turn off the front door": "turn on the tv"}
+        self.assertIsNone(self.ask("turn off the front door"))
+        self.assertEqual(self.sent, [])
+
     def test_a_late_check_never_reaches_the_house(self):
         clock = iter([0, quick.REWRITE_DEADLINE + 1])
         old_monotonic = quick.time.monotonic
