@@ -182,6 +182,8 @@ paths:
         Assistant's built-in Assist agent (no AI): "turn on the TV", "is the
         office light on". With QUICK_MODEL set, a small model may first
         rewrite a sentence that agent did not understand into one it does.
+        A sentence that starts a script waits for it, and the answer is what
+        the script says happened.
         It reaches only what is exposed to Assist, as the chat does. Anything
         it does not understand or does not fully do is "handled: false", and
         the app asks the chat model as before. Adults only; any other

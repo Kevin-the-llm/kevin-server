@@ -186,6 +186,39 @@ def not_understood(got):
     return kind == "error" and code == "no_intent_match" and not failed
 
 
+def script_to_run(preview):
+    """The one script this sentence would start, or None."""
+    if not preview or not preview.get("match"):
+        return None
+    if (preview.get("intent") or {}).get("name") != "HassTurnOn":
+        return None
+    entity_ids = list(preview.get("targets") or {})
+    if len(entity_ids) != 1 or not entity_ids[0].startswith("script."):
+        return None
+    return entity_ids[0]
+
+
+def preview_or_none(command):
+    """ha.preview, or None when Home Assistant does not say. An unlocked
+    phone only needs it to spot a script, so the ask goes on without it."""
+    try:
+        return ha.preview(command)
+    except ha.Unavailable:
+        return None
+
+
+def ask_the_house(command, preview):
+    """Give one sentence to Home Assistant: -> the same shape as ha.assist.
+
+    For a script its agent says "Started" at once, even when the script then
+    finds that it cannot start. So a script is run directly, and answers."""
+    script = script_to_run(preview)
+    if not script:
+        return ha.assist(command)
+    said = ha.run_script(script) or "Started."
+    return said, "action_done", [], ""
+
+
 def usable_rewrite(t, rewritten):
     """The small model's sentence in our own word form, or None when it is
     not a plain, new, house-only command."""
@@ -205,7 +238,7 @@ def house(t):
     if NOT_FOR_THE_HOUSE.search(t):
         return None
     started = time.monotonic()
-    got = ha.assist(t)
+    got = ask_the_house(t, preview_or_none(t))
     done = done_by_house(got)
     if done:
         return done[0], done[1], t
@@ -214,10 +247,11 @@ def house(t):
     command = usable_rewrite(t, quick_rewrite.rewrite(t))
     if not command:
         return None
+    preview = preview_or_none(command)
     if time.monotonic() - started > REWRITE_DEADLINE:
         # Too late: the app might give up and ask the chat model too.
         return None
-    done = done_by_house(ha.assist(command))
+    done = done_by_house(ask_the_house(command, preview))
     if not done:
         return None
     return done[0], done[1], command
@@ -230,18 +264,20 @@ def house_on_locked_phone(t):
         return None
     started = time.monotonic()
     command = t
-    verdict = quick_locked.judge(ha.preview(command))
+    preview = ha.preview(command)
+    verdict = quick_locked.judge(preview)
     if verdict == quick_locked.NOT_UNDERSTOOD:
         command = usable_rewrite(t, quick_rewrite.rewrite(t))
         if not command:
             return None
-        verdict = quick_locked.judge(ha.preview(command))
+        preview = ha.preview(command)
+        verdict = quick_locked.judge(preview)
     if verdict != quick_locked.SAFE:
         return None
     if time.monotonic() - started > REWRITE_DEADLINE:
         # Too late: the app might have given up, and asked for the unlock.
         return None
-    done = done_by_house(ha.assist(command))
+    done = done_by_house(ask_the_house(command, preview))
     if not done:
         return None
     return done[0], done[1], command
@@ -314,6 +350,10 @@ def answer(text, forecast_now, weather_card=no_card, ask_house=None):
     except ha.Late:
         # It may have been done. Asking the model too could do it twice.
         return {"text": "I asked the house, but it was slow to answer. "
+                        "Please check if it happened.",
+                "kind": "home", "detail": t, "changed": True}
+    except ha.ScriptFailed:
+        return {"text": "I asked the house, but something went wrong. "
                         "Please check if it happened.",
                 "kind": "home", "detail": t, "changed": True}
     except ha.Unavailable:
