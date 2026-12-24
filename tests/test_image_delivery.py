@@ -63,6 +63,34 @@ class Delivery(unittest.TestCase):
             self.server.OPTIONS = usual_number
 
 
+class GpuSwapSetting(unittest.TestCase):
+    def run_job(self, swap_is_on):
+        """Run one job with a fake gpu_swap. -> (its result, the swap calls)."""
+        server = load_server()
+        swap_calls = []
+
+        class FakeSwap:
+            @staticmethod
+            def unload(_url):
+                swap_calls.append("unload")
+                return [], True
+
+            @staticmethod
+            def restore(_url, _models):
+                swap_calls.append("restore")
+                return []
+
+        server.GPU_SWAP = swap_is_on
+        server.gpu_swap = FakeSwap
+        return server._with_gpu(lambda: "a picture"), swap_calls
+
+    def test_swap_off_leaves_ollama_alone(self):
+        self.assertEqual(self.run_job(swap_is_on=False), ("a picture", []))
+
+    def test_swap_on_always_looks_at_ollama_after_the_picture(self):
+        self.assertEqual(self.run_job(swap_is_on=True), ("a picture", ["unload", "restore"]))
+
+
 class Workflow(unittest.TestCase):
     def test_every_link_points_at_a_real_node(self):
         server = load_server()
@@ -74,23 +102,23 @@ class Workflow(unittest.TestCase):
                         self.assertIn(value[0], workflow, "node %s points at %s" % (key, value[0]))
 
     def test_the_model_and_its_text_encoder_match(self):
-        # A 9B model with the 4B encoder fails, or draws noise.
+        # FLUX.2 dev with another model's encoder fails, or draws noise.
         server = load_server()
         workflow = server._build_workflow("a cat", 880, 1136, 1, 4)
-        self.assertEqual(workflow["1"]["inputs"]["unet_name"], "flux-2-klein-9b.safetensors")
-        self.assertEqual(workflow["2"]["inputs"]["clip_name"], "qwen_3_8b.safetensors")
+        self.assertEqual(workflow["1"]["inputs"]["unet_name"], "flux2-dev-Q4_K_M.gguf")
+        self.assertEqual(workflow["2"]["inputs"]["clip_name"], "mistral_3_small_flux2_fp4_mixed.safetensors")
 
-    def test_klein_gets_no_lora_and_no_guidance(self):
+    def test_a_model_can_do_without_lora_and_guidance(self):
         server = load_server()
+        server.IMAGE_UNET = "other-model.safetensors"
+        server.IMAGE_LORA = ""
+        server.IMAGE_GUIDANCE = 0
         workflow = server._build_workflow("a cat", 880, 1136, 1, 4)
         self.assertEqual(workflow["1"]["class_type"], "UNETLoader")
         self.assertEqual(workflow["9"]["inputs"], {"model": ["1", 0], "conditioning": ["4", 0]})
 
     def test_flux2_dev_gets_its_loader_lora_and_guidance(self):
         server = load_server()
-        server.IMAGE_UNET = "flux2-dev-Q4_K_M.gguf"
-        server.IMAGE_LORA = "turbo.safetensors"
-        server.IMAGE_GUIDANCE = 4.0
         draw = server._build_workflow("a cat", 880, 1136, 1, 4)
         edit = server._edit_workflow("a blue hat", "edits/x.png", 1, 2)
         for workflow, conditioning in ((draw, ["4", 0]), (edit, ["23", 0])):
