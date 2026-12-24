@@ -83,6 +83,39 @@ class Weather(Fake):
                      "why is the weather so cold this year"):
             self.assertIsNone(self.ask(text), text)
 
+    def test_the_time_asked_about_picks_the_card_not_the_words(self):
+        for text, want in (
+                ("What's the weather?", ("today", 1)),
+                ("forecast for today", ("today", 1)),
+                ("what's today's forecast", ("today", 1)),
+                ("Will it rain today", ("today", 1)),
+                ("what's the weather tomorrow", ("tomorrow", 1)),
+                ("tomorrow's forecast", ("tomorrow", 1)),
+                ("will it snow on Saturday", ("saturday", 1)),
+                ("what's the forecast", ("today", 7)),
+                ("What is the 7-day forecast", ("today", 7)),
+                ("weather this week", ("today", 7)),
+                ("show me the ten day forecast", ("today", 10)),
+                ("weather for the next 3 days", ("today", 3)),
+                ("will it rain this weekend", ("weekend", 2))):
+            self.assertEqual(quick.forecast_span(quick.words(text)), want, text)
+
+    def test_places_and_long_spans_are_left_to_the_model(self):
+        for text in ("what's the weather in Chicago", "30 day forecast",
+                     "weather next week", "tell me when it will rain"):
+            self.assertIsNone(quick.forecast_span(quick.words(text)), text)
+
+    def test_a_card_comes_with_its_own_words(self):
+        asked = []
+
+        def weather_card(day, days):
+            asked.append((day, days))
+            return {"text": "It is 18°F.", "form": "{}"}
+        got = quick.answer("7 day forecast", lambda: SKY, weather_card)
+        self.assertEqual(got, {"text": "It is 18°F.", "kind": "weather",
+                               "detail": "7 day forecast", "form": "{}"})
+        self.assertEqual(asked, [("today", 7)])
+
     def test_no_forecast_goes_to_the_model(self):
         self.assertIsNone(self.ask("weather", None))
 

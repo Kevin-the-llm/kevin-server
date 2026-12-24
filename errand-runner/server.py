@@ -34,6 +34,7 @@ import addons
 import apps
 import clock
 import discovery
+import forecast
 import guard
 import ha
 import maps
@@ -294,6 +295,37 @@ def navigate(destination: str, mode: str = "driving", ctx: Context = None) -> st
 
 
 @mcp.tool()
+def show_weather(city: str = "", region: str = "", day: str = "today",
+                 days: int = 1, ctx: Context = None) -> str:
+    """Get the weather or the forecast, and show it to the user as a card. Use
+    it for EVERY question about weather, now or on a coming day, however it is
+    worded (rain, snow, wind, how cold, what to wear), and use it instead of
+    any other weather tool or a web search.
+
+    Choose `day` and `days` by the time the user wants to know about:
+      today, right now, tonight, at 5 pm   day="today", days=1
+      one other day                        day="tomorrow", "friday" or a date
+                                           like "2026-12-30", days=1
+      this weekend                         day="weekend", days=2
+      the forecast, this week              day="today", days=7
+      the next N days                      day="today", days=N, up to 16
+    With days=1 the card is hour by hour, with more it is day by day.
+    `city` is a city name alone ("Chicago"); leave it out for the user's home.
+    `region` is its state or country, when the user said one."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    who, _ = caller(ctx)
+    try:
+        found = worker.weather_card(who or "", city, region, day, days)
+    except forecast.NoForecast as x:
+        return "Not shown. %s" % x
+    except Exception as x:  # noqa: BLE001 -- the service or Home Assistant is off
+        print("show_weather: %s" % type(x).__name__, flush=True)
+        return "Not shown. The weather service did not answer. Say so."
+    return forecast.tool_answer(found)
+
+
+@mcp.tool()
 def find_app(name: str, ctx: Context = None) -> str:
     """Find an Android app. Use it when the user asks for an app, an Android
     app, a Play Store link, or where to get an app ("Netflix android
@@ -406,6 +438,16 @@ def app_account(token):
     return who or None
 
 
+def quick_weather_card(who, day, days, show_town):
+    """The weather card for the quick door, or None on any trouble: then the
+    app gets the plain sentence, or the chat model gets the ask."""
+    try:
+        return worker.weather_card(who, day=day, days=days, show_town=show_town)
+    except Exception as x:  # noqa: BLE001 -- a missing card must not stop the answer
+        print("quick: no weather card: %s" % type(x).__name__, flush=True)
+        return None
+
+
 def _public(e):
     return {"id": e["id"], "kind": e["kind"], "state": e["state"],
             "text": spec.describe(e), "note": e["note"],
@@ -482,7 +524,8 @@ class Api(http.server.BaseHTTPRequestHandler):
         the app asks the chat model as before. Adults only, like errands. Any
         other signed-in account gets "not mine", never a 401, because a 401
         signs the app out. `answer` is quick.answer, or quick.answer_weather
-        for a locked phone, which may hear the weather and nothing else."""
+        for a locked phone, which may hear the weather and nothing else, and
+        not where it is for."""
         auth = self.headers.get("Authorization", "")
         if not (app_account(auth[7:]) if auth.startswith("Bearer ") else None):
             return self._send(401, {"error": "sign in again"})
@@ -493,7 +536,10 @@ class Api(http.server.BaseHTTPRequestHandler):
             body = {}
         text = body.get("text") if isinstance(body, dict) else ""
         got = who and answer(text if isinstance(text, str) else "",
-                             lambda: worker.weather_now(who))
+                             lambda: worker.weather_now(who),
+                             lambda day, days: quick_weather_card(
+                                 who, day, days,
+                                 show_town=answer is not quick.answer_weather))
         app_runs_clock = isinstance(body, dict) and body.get("clock") is True
         if got and got["kind"] == "clock" and not app_runs_clock:
             # An older app would say "timer set" and set nothing.
