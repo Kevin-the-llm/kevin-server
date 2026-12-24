@@ -252,6 +252,21 @@ class Routes(unittest.TestCase):
                 "form": "{}"}))
         self.assertEqual(shown, [("today", 1, True), ("today", 1, False)])
 
+    def test_the_locked_door_uses_the_locked_answers(self):
+        real = server.quick.answer_locked
+        server.quick.answer_locked = lambda text, now, card: {
+            "text": "Turned on the light", "kind": "home", "detail": text, "changed": True}
+        ask = b'{"text": "office light on", "clock": true}'
+        try:
+            status, raw = self.call("POST", "/api/quick/locked", "t-owner", ask)
+            self.assertEqual((status, json.loads(raw)), (200, {
+                "handled": True, "text": "Turned on the light", "kind": "home"}))
+            status, raw = self.call("POST", "/api/quick/locked", "t-guest", ask)
+            self.assertEqual((status, json.loads(raw)), (200, {"handled": False}))
+            self.assertEqual(self.call("POST", "/api/quick/locked", "nobody", ask)[0], 401)
+        finally:
+            server.quick.answer_locked = real
+
     def test_quick_asks_are_for_owners_and_never_sign_a_guest_out(self):
         real = server.quick.answer
         server.quick.answer = lambda text, now, card: (

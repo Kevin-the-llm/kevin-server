@@ -244,6 +244,38 @@ paths:
                   text: {type: string, description: The answer, when handled.}
                   kind: {type: string, enum: [weather]}
         "401": {description: Sign in again.}
+  /api/quick/locked:
+    post:
+      summary: The easy asks that a locked phone may do.
+      description: >
+        Like /api/quick, with the same body and answer, for what is safe for
+        anyone who holds the phone: the weather, a timer or an alarm, and
+        lights, switches, fans, thermostats, media players and vacuums, plus
+        what LOCKED_PHONE_ENTITIES names. Home Assistant first says what the
+        sentence would do. Locks, garage doors, covers, alarm systems and
+        anything unclear are "handled: false" and nothing is done.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string, description: What the person said or typed.}
+                clock: {type: boolean, description: True when the app runs clock steps.}
+      responses:
+        "200":
+          description: Done here (handled), or it needs the unlock.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  handled: {type: boolean}
+                  text: {type: string, description: The answer, when handled.}
+                  kind: {type: string, enum: [weather, clock, home]}
+                  form: {type: string, description: As in /api/quick.}
+        "401": {description: Sign in again.}
   /api/voice/stt:
     post:
       summary: The words in one recorded sentence (speech to text).

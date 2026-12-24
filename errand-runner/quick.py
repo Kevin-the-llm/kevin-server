@@ -29,6 +29,7 @@ import time
 
 import ha
 import quick_clock
+import quick_locked
 import quick_rewrite
 
 # --- words ---------------------------------------------------------------------
@@ -222,6 +223,30 @@ def house(t):
     return done[0], done[1], command
 
 
+def house_on_locked_phone(t):
+    """Like house(), for a locked phone: the house only gets a sentence that
+    quick_locked says is safe for anyone who holds the phone."""
+    if NOT_FOR_THE_HOUSE.search(t):
+        return None
+    started = time.monotonic()
+    command = t
+    verdict = quick_locked.judge(ha.preview(command))
+    if verdict == quick_locked.NOT_UNDERSTOOD:
+        command = usable_rewrite(t, quick_rewrite.rewrite(t))
+        if not command:
+            return None
+        verdict = quick_locked.judge(ha.preview(command))
+    if verdict != quick_locked.SAFE:
+        return None
+    if time.monotonic() - started > REWRITE_DEADLINE:
+        # Too late: the app might have given up, and asked for the unlock.
+        return None
+    done = done_by_house(ha.assist(command))
+    if not done:
+        return None
+    return done[0], done[1], command
+
+
 # --- the door ------------------------------------------------------------------
 
 def weather_answer(t, forecast_now, weather_card):
@@ -257,7 +282,13 @@ def answer_weather(text, forecast_now, weather_card=no_card):
     return weather_answer(t, forecast_now, weather_card)
 
 
-def answer(text, forecast_now, weather_card=no_card):
+def answer_locked(text, forecast_now, weather_card=no_card):
+    """answer() for a phone that is locked: the weather, a timer or an alarm,
+    and the devices that quick_locked allows. None waits for the unlock."""
+    return answer(text, forecast_now, weather_card, ask_house=house_on_locked_phone)
+
+
+def answer(text, forecast_now, weather_card=no_card, ask_house=None):
     """-> {"text", "kind": "weather"|"clock"|"home", "detail", "changed"?,
     "form"?} or None. "form" is the clock app's step, as clock.py writes it, or
     the weather card, as forecast.py writes it.
@@ -265,7 +296,10 @@ def answer(text, forecast_now, weather_card=no_card):
     `forecast_now()` gives weather.now()'s answer (or None), and
     `weather_card(day, days)` forecast.look()'s (or None). Home Assistant
     trouble is "not mine" too: the model may still manage, or say why not.
+    `ask_house` gives the sentence to Home Assistant; house() when left out.
     """
+    if ask_house is None:
+        ask_house = house
     t = words(text)
     if not t or len(t) > 120:
         return None
@@ -276,7 +310,7 @@ def answer(text, forecast_now, weather_card=no_card):
         on_the_clock["kind"] = "clock"
         return on_the_clock
     try:
-        got = house(t)
+        got = ask_house(t)
     except ha.Late:
         # It may have been done. Asking the model too could do it twice.
         return {"text": "I asked the house, but it was slow to answer. "
