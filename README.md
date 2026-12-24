@@ -95,6 +95,15 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `LOCKED_PHONE_ENTITIES` | Optional: Home Assistant entities that also work from a locked phone, comma-separated, for example `script.start_dishwasher`. Lights, switches, fans, thermostats, media players and vacuums always do; locks, garage doors, covers and alarm systems do not |
 | `QUICK_LOG_MISSES` | `1` prints each ask the quick door (`/api/quick`) could not do, to find phrases to teach Home Assistant. Off by default: it puts what people say in the log |
 
+#### Scripts that say what happened
+
+"Start the dishwasher" can run a Home Assistant script. Kevin waits for the
+script and speaks the `answer` in its response, so end the script with
+`stop` and a `response_variable` such as
+`{started: false, answer: "Its door is open."}`. Without an `answer`, Kevin
+says "Started." Do not use `stop` with `error: true` for this: Home Assistant
+does not report it.
+
 #### Add-ons
 
 A feature that only makes sense in your house can live in your own image

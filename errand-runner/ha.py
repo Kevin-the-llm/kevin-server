@@ -8,7 +8,8 @@ holds the token.
 One more call, for the app's quick asks (quick.py): one sentence to Home
 Assistant's BUILT-IN Assist agent (named, so never an AI agent that may be
 the default). That agent reaches only what is exposed to Assist, the same
-set the chat's Home Assistant tools see.
+set the chat's Home Assistant tools see. When the sentence starts a script,
+quick.py runs that script here instead, to hear how it went (run_script).
 """
 import base64
 import datetime as dt
@@ -218,6 +219,11 @@ class Late(Unavailable):
     done it, so the ask must NOT go to the model too (it would run twice)."""
 
 
+class ScriptFailed(Unavailable):
+    """Home Assistant ran the script and it failed. Part of it may have been
+    done, so the ask must NOT go to the model too."""
+
+
 def preview(text):
     """What the built-in agent WOULD do with this sentence, without doing it:
     its "match", "intent" and "targets", or None when it knows no such
@@ -268,3 +274,41 @@ def assist(text):
     failed = data.get("failed") or []
     code = data.get("code") or ""
     return str(said).strip()[:300], res.get("response_type"), failed, code
+
+
+def run_script(entity_id):
+    """Run one script, wait for its end, and return the "answer" it gives in
+    its response, or "" when it gives none.
+
+    Raises Unavailable when the ask never reached Home Assistant, ScriptFailed
+    when a step of the script failed, and Late when no answer came in time.
+    """
+    if not URL or not TOKEN:
+        raise Unavailable("Home Assistant is not connected to the errand runner.")
+    script_name = urllib.parse.quote(entity_id.removeprefix("script."), safe="")
+    req = urllib.request.Request(
+        URL + "/api/services/script/" + script_name + "?return_response",
+        method="POST", data=b"{}",
+        headers={"Authorization": "Bearer " + TOKEN,
+                 "Content-Type": "application/json"})
+    try:
+        # The URL is fixed config (env); the name comes from Home Assistant.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        with urllib.request.urlopen(req, timeout=ASSIST_WAIT) as reply:
+            body = json.loads(reply.read())
+    except urllib.error.HTTPError as e:
+        raise ScriptFailed("The script failed (%s)." % e) from None
+    except urllib.error.URLError as e:
+        raise Unavailable("Home Assistant did not answer (%s)." % e) from None
+    except (OSError, ValueError) as e:
+        raise Late("Home Assistant did not finish answering (%s)." % e) from None
+    return script_answer(body)
+
+
+def script_answer(body):
+    """The "answer" text in what Home Assistant sent back for a script."""
+    response = body.get("service_response") if isinstance(body, dict) else None
+    answer = response.get("answer") if isinstance(response, dict) else None
+    if not isinstance(answer, str):
+        return ""
+    return answer.strip()[:300]

@@ -37,7 +37,8 @@ class Fake(unittest.TestCase):
 
     def setUp(self):
         self.sent = []
-        self._old = ha.assist
+        self._old = ha.assist, ha.preview
+        ha.preview = lambda t: None
 
         def assist(t):
             self.sent.append(t)
@@ -46,7 +47,7 @@ class Fake(unittest.TestCase):
         ha.assist = assist
 
     def tearDown(self):
-        ha.assist = self._old
+        ha.assist, ha.preview = self._old
 
     def ask(self, text, sky=SKY):
         return quick.answer(text, lambda: sky)
@@ -284,13 +285,19 @@ class LockedPhone(Fake):
     def setUp(self):
         super().setUp()
         self.rewrites = {}
-        self._old_locked = ha.preview, quick_rewrite.rewrite, quick_locked.MORE_SAFE_ENTITIES
+        self._old_locked = quick_rewrite.rewrite, quick_locked.MORE_SAFE_ENTITIES, ha.run_script
         ha.preview = self.PREVIEWS.get
         quick_rewrite.rewrite = lambda t: self.rewrites.get(t)
         quick_locked.MORE_SAFE_ENTITIES = {"script.start_dishwasher"}
+        self.scripts_run = []
+
+        def run_script(entity_id):
+            self.scripts_run.append(entity_id)
+            return "I can't start the dishwasher. Its door is open."
+        ha.run_script = run_script
 
     def tearDown(self):
-        ha.preview, quick_rewrite.rewrite, quick_locked.MORE_SAFE_ENTITIES = self._old_locked
+        quick_rewrite.rewrite, quick_locked.MORE_SAFE_ENTITIES, ha.run_script = self._old_locked
         super().tearDown()
 
     def ask(self, text, sky=SKY):
@@ -301,10 +308,11 @@ class LockedPhone(Fake):
         self.assertEqual(self.ask("Is the office light on?")["text"], "No, off")
 
     def test_a_named_script_works_and_any_other_waits(self):
-        self.ask("start the dishwasher")
-        self.assertEqual(self.sent, ["start the dishwasher"])
+        self.assertEqual(self.ask("start the dishwasher")["text"],
+                         "I can't start the dishwasher. Its door is open.")
         self.assertIsNone(self.ask("open sesame"))
-        self.assertEqual(self.sent, ["start the dishwasher"])
+        self.assertEqual(self.scripts_run, ["script.start_dishwasher"])
+        self.assertEqual(self.sent, [])
 
     def test_the_weather_and_the_clock_work(self):
         self.assertEqual(self.ask("weather")["kind"], "weather")
@@ -357,17 +365,77 @@ class LockedPhone(Fake):
             self.assertTrue(quick_locked.is_safe_entity(entity_id), entity_id)
 
 
+class Script(Fake):
+    """A sentence that starts a script is answered by the script itself."""
+
+    def setUp(self):
+        super().setUp()
+        self._old_run_script = ha.run_script
+        ha.preview = lambda t: preview_of("HassTurnOn", "script.start_dishwasher")
+
+    def tearDown(self):
+        ha.run_script = self._old_run_script
+        super().tearDown()
+
+    def script_raises(self, error):
+        def run_script(entity_id):
+            raise error
+        ha.run_script = run_script
+
+    def test_the_script_says_what_happened(self):
+        ha.run_script = lambda entity_id: "The dishwasher is already running."
+        self.assertEqual(self.ask("start the dishwasher")["text"],
+                         "The dishwasher is already running.")
+        self.assertEqual(self.sent, [])
+
+    def test_a_script_with_no_answer_was_started(self):
+        ha.run_script = lambda entity_id: ""
+        self.assertEqual(self.ask("start the dishwasher")["text"], "Started.")
+
+    def test_a_failed_script_is_told_and_never_runs_twice(self):
+        self.script_raises(ha.ScriptFailed("no"))
+        self.assertIn("went wrong", self.ask("start the dishwasher")["text"])
+        self.assertEqual(self.sent, [])
+
+    def test_a_slow_script_is_told_and_never_runs_twice(self):
+        self.script_raises(ha.Late("slow"))
+        self.assertIn("slow", self.ask("start the dishwasher")["text"])
+        self.assertEqual(self.sent, [])
+
+    def test_home_assistant_down_goes_to_the_model(self):
+        self.script_raises(ha.Unavailable("no"))
+        self.assertIsNone(self.ask("start the dishwasher"))
+
+    def test_only_one_matched_script_that_is_turned_on_is_run(self):
+        not_a_script_run = [
+            None,
+            preview_of("HassTurnOn", "light.kitchen"),
+            preview_of("HassTurnOn", "script.a", "light.b"),
+            preview_of("HassGetState", "script.a"),
+            dict(preview_of("HassTurnOn", "script.a"), match=False),
+        ]
+        for preview in not_a_script_run:
+            self.assertIsNone(quick.script_to_run(preview), preview)
+
+    def test_no_preview_still_asks_the_agent(self):
+        def down(t):
+            raise ha.Unavailable("no")
+        ha.preview = down
+        self.assertEqual(self.ask("turn on the tv")["text"], "Turned on the TV")
+
+
 class Agent(unittest.TestCase):
     """ha.assist: what it sends, how it reads the answer, and the two ways
     it fails: never sent (the model may try), or sent but late (it must not)."""
 
     def setUp(self):
         self.sent = []
-        self._old = ha.urllib.request.urlopen, ha.URL, ha.TOKEN
+        self._old = ha.urllib.request.urlopen, ha.URL, ha.TOKEN, ha.preview
         ha.URL, ha.TOKEN = "http://ha", "t"
+        ha.preview = lambda t: None
 
     def tearDown(self):
-        ha.urllib.request.urlopen, ha.URL, ha.TOKEN = self._old
+        ha.urllib.request.urlopen, ha.URL, ha.TOKEN, ha.preview = self._old
 
     def answer_with(self, body=None, fail=None):
         test = self
@@ -428,6 +496,33 @@ class Agent(unittest.TestCase):
         self.answer_with(b"not json")
         with self.assertRaises(ha.Late):
             ha.assist("x")
+
+    def test_a_script_is_waited_for_and_its_answer_read(self):
+        self.answer_with(json.dumps({
+            "changed_states": [],
+            "service_response": {"started": False, "answer": " The door is open. "},
+        }).encode())
+        self.assertEqual(ha.run_script("script.start_dishwasher"), "The door is open.")
+        self.assertEqual(self.sent, [(
+            "http://ha/api/services/script/start_dishwasher?return_response",
+            {}, ha.ASSIST_WAIT)])
+
+    def test_a_script_with_an_odd_response_has_no_answer(self):
+        for body in (b"[]", b"{}", b'{"service_response": null}',
+                     b'{"service_response": {"answer": 5}}'):
+            self.answer_with(body)
+            self.assertEqual(ha.run_script("script.x"), "", body)
+
+    def test_a_script_fails_in_three_ways(self):
+        refused = urllib.error.HTTPError("http://ha", 500, "error", {}, None)
+        failures = [(refused, ha.ScriptFailed),
+                    (urllib.error.URLError("no connection"), ha.Unavailable),
+                    (socket.timeout("read"), ha.Late)]
+        for failure, expected in failures:
+            self.answer_with(fail=failure)
+            with self.assertRaises(ha.Unavailable) as raised:
+                ha.run_script("script.x")
+            self.assertIs(type(raised.exception), expected)
 
     def test_the_app_waits_longer_than_this(self):
         # The app gives the door 15 seconds (lib/api.dart quickPatience); a
