@@ -212,6 +212,7 @@ def remove_event(summary, start):
 ASSIST_AGENT = "conversation.home_assistant"
 ASSIST_WAIT = 5     # seconds; the app waits longer (lib/api.dart quickPatience)
 PREVIEW_WAIT = 2    # seconds; it comes before an assist, in the same patience
+SCRIPT_KEY_WAIT = 1  # seconds; it comes just before a script runs
 
 
 class Late(Unavailable):
@@ -276,6 +277,17 @@ def assist(text):
     return str(said).strip()[:300], res.get("response_type"), failed, code
 
 
+def script_key(entity_id):
+    """The name a script's service has. It stays the script's own key when a
+    person renames the entity. Raises Unavailable; nothing has run then."""
+    entry = _command({"type": "config/entity_registry/get", "entity_id": entity_id},
+                     wait=SCRIPT_KEY_WAIT)
+    key = (entry or {}).get("unique_id")
+    if not key:
+        raise Unavailable("Home Assistant does not know this script.")
+    return key
+
+
 def run_script(entity_id):
     """Run one script, wait for its end, and return the "answer" it gives in
     its response, or "" when it gives none.
@@ -285,9 +297,9 @@ def run_script(entity_id):
     """
     if not URL or not TOKEN:
         raise Unavailable("Home Assistant is not connected to the errand runner.")
-    script_name = urllib.parse.quote(entity_id.removeprefix("script."), safe="")
+    service_name = urllib.parse.quote(script_key(entity_id), safe="")
     req = urllib.request.Request(
-        URL + "/api/services/script/" + script_name + "?return_response",
+        URL + "/api/services/script/" + service_name + "?return_response",
         method="POST", data=b"{}",
         headers={"Authorization": "Bearer " + TOKEN,
                  "Content-Type": "application/json"})

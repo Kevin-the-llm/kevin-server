@@ -430,12 +430,13 @@ class Agent(unittest.TestCase):
 
     def setUp(self):
         self.sent = []
-        self._old = ha.urllib.request.urlopen, ha.URL, ha.TOKEN, ha.preview
+        self._old = ha.urllib.request.urlopen, ha.URL, ha.TOKEN, ha.preview, ha._command
         ha.URL, ha.TOKEN = "http://ha", "t"
         ha.preview = lambda t: None
+        ha._command = lambda command, wait: {"unique_id": "start_dishwasher"}
 
     def tearDown(self):
-        ha.urllib.request.urlopen, ha.URL, ha.TOKEN, ha.preview = self._old
+        ha.urllib.request.urlopen, ha.URL, ha.TOKEN, ha.preview, ha._command = self._old
 
     def answer_with(self, body=None, fail=None):
         test = self
@@ -507,6 +508,18 @@ class Agent(unittest.TestCase):
             "http://ha/api/services/script/start_dishwasher?return_response",
             {}, ha.ASSIST_WAIT)])
 
+    def test_a_renamed_script_is_run_by_its_own_key(self):
+        self.answer_with(b"{}")
+        ha.run_script("script.renamed_by_a_person")
+        self.assertIn("/script/start_dishwasher?", self.sent[0][0])
+
+    def test_a_script_with_no_key_is_never_run(self):
+        ha._command = lambda command, wait: None
+        with self.assertRaises(ha.Unavailable) as raised:
+            ha.run_script("script.x")
+        self.assertIs(type(raised.exception), ha.Unavailable)
+        self.assertEqual(self.sent, [])
+
     def test_a_script_with_an_odd_response_has_no_answer(self):
         for body in (b"[]", b"{}", b'{"service_response": null}',
                      b'{"service_response": {"answer": 5}}'):
@@ -530,6 +543,9 @@ class Agent(unittest.TestCase):
         self.assertLessEqual(ha.ASSIST_WAIT * 2, 15 - 3)
         # With a rewrite, the second ask starts by REWRITE_DEADLINE at most.
         self.assertLessEqual(quick.REWRITE_DEADLINE + ha.ASSIST_WAIT * 2, 15 - 1)
+        # A script's key is looked up first.
+        self.assertLessEqual(quick.REWRITE_DEADLINE + ha.SCRIPT_KEY_WAIT
+                             + ha.ASSIST_WAIT * 2, 15 - 1)
 
 
 if __name__ == "__main__":
