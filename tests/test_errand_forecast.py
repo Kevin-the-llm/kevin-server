@@ -129,6 +129,11 @@ class Card(Fake):
         self.assertEqual([day["at"] for day in card["days"]],
                          ["2026-12-26", "2026-12-27"])
 
+    def test_a_weekend_on_a_sunday_is_only_that_sunday(self):
+        card, _ = self.look(day="weekend", days=2, now=NOW + 3 * 24 * 3600)
+        self.assertEqual([day["at"] for day in card["days"]], ["2026-12-27"])
+        self.assertEqual(card["span"], "hours")
+
     def test_a_day_out_of_reach_is_refused(self):
         for day in ("2027-02-01", "2026-12-01", "someday"):
             with self.assertRaises(forecast.NoForecast):
@@ -174,6 +179,14 @@ class Place(Fake):
         found = forecast.look(fetch, lambda: HOME, now=NOW)
         self.assertEqual(json.loads(found["form"])["place"], "Home")
         self.assertTrue(found["text"].startswith("It is 18°F and sunny. "))
+
+    def test_a_missing_town_name_is_asked_again_after_15_minutes(self):
+        point = (round(HOME[0], 2), round(HOME[1], 2))
+        just_now = forecast.time.time()
+        forecast._town_names[point] = (just_now, "Home")
+        self.assertEqual(forecast.town_name(*point, self.fetch), "Home")
+        forecast._town_names[point] = (just_now - forecast.FRESH, "Home")
+        self.assertEqual(forecast.town_name(*point, self.fetch), "Ankeny, IA")
 
     def test_the_exact_home_never_goes_to_open_meteo(self):
         self.look()

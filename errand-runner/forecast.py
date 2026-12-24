@@ -134,7 +134,9 @@ def find_city(city, region, fetch):
 def town_name(lat, lon, fetch):
     """'Ankeny, IA' for a point in the US, else "Home"."""
     when, known = _town_names.get((lat, lon), (0.0, None))
-    if known and time.time() - when < 24 * 3600:
+    # "Home" can mean that the service was down, so it is asked again soon.
+    keep = FRESH if known == HOME else 24 * 3600
+    if known and time.time() - when < keep:
         return known
     try:
         point = json.loads(fetch(NWS_POINT_URL % (lat, lon)))
@@ -274,6 +276,9 @@ def build_card(answer, place, day, days, now):
     """The form for the app. Raises NoForecast when the day is out of reach."""
     here = local_now(answer, now)
     date = first_date(day, here.date())
+    if str(day).strip().lower() == "weekend":
+        # On a Sunday, one day of it is left.
+        days = 1 if date.weekday() == 6 else 2
     known_days = [item for item in day_items(answer)
                   if item["at"] >= here.date().isoformat()]
     wanted = [item for item in known_days if item["at"] >= date.isoformat()]
@@ -365,8 +370,6 @@ def look(fetch, home, city="", region="", day="today", days=1, now=None,
     False keeps the town's name out, for a locked phone anyone may hold.
     """
     days = max(1, min(int(days), MAX_DAYS))
-    if str(day).strip().lower() == "weekend":
-        days = max(days, 2)
     city = str(city or "").strip()
     if city and city.lower() != "home":
         lat, lon, place = find_city(city, region, fetch)
