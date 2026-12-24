@@ -182,7 +182,9 @@ def _with_gpu(job):
     """Run `job()` while holding the GPU: one job at a time, Ollama's models
     unloaded first and reloaded after."""
     with _GEN_LOCK:
-        swapped = gpu_swap.unload(OLLAMA_URL)[0] if GPU_SWAP else []
+        if not GPU_SWAP:
+            return job()
+        swapped = gpu_swap.unload(OLLAMA_URL)[0]
         try:
             return job()
         finally:

@@ -63,6 +63,34 @@ class Delivery(unittest.TestCase):
             self.server.OPTIONS = usual_number
 
 
+class GpuSwapSetting(unittest.TestCase):
+    def run_job(self, swap_is_on):
+        """Run one job with a fake gpu_swap. -> (its result, the swap calls)."""
+        server = load_server()
+        swap_calls = []
+
+        class FakeSwap:
+            @staticmethod
+            def unload(_url):
+                swap_calls.append("unload")
+                return [], True
+
+            @staticmethod
+            def restore(_url, _models):
+                swap_calls.append("restore")
+                return []
+
+        server.GPU_SWAP = swap_is_on
+        server.gpu_swap = FakeSwap
+        return server._with_gpu(lambda: "a picture"), swap_calls
+
+    def test_swap_off_leaves_ollama_alone(self):
+        self.assertEqual(self.run_job(swap_is_on=False), ("a picture", []))
+
+    def test_swap_on_always_looks_at_ollama_after_the_picture(self):
+        self.assertEqual(self.run_job(swap_is_on=True), ("a picture", ["unload", "restore"]))
+
+
 class Workflow(unittest.TestCase):
     def test_every_link_points_at_a_real_node(self):
         server = load_server()
