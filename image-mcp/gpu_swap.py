@@ -1,6 +1,6 @@
 """gpu_swap.py -- give the image model the whole GPU, then put the chat model back.
 
-Why: on a 24 GB card, FLUX.2 klein next to a 26B chat model (about 19 GB at a
+Why: on a 24 GB card, the image model next to a 26B chat model (about 19 GB at a
 64k context) has a margin of about half a gigabyte. Unloading the chat model,
 drawing, and loading it again from the page cache costs a few seconds and
 removes that risk.
@@ -109,14 +109,15 @@ def _on_cpu(base, call):
 
 def restore(base, models, call=_call, sleep=time.sleep):
     """Reload `models` (from unload()) fully onto the GPU. -> list of problems."""
-    if not models:
-        return []
     problems = _load_all(base, models, call)
     try:
         for wait in RELOAD_WAITS[:RELOAD_TRIES]:
             if not _on_cpu(base, call):
                 return problems
-            # Loaded partly on the CPU while the image held the card.
+            # Loaded partly on the CPU while the image held the card. When nothing
+            # was loaded before the image, that model is the one to bring back.
+            if not models:
+                models = loaded(base, call)
             unload(base, call, sleep)
             sleep(wait)
             problems = _load_all(base, models, call)

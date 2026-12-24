@@ -2,11 +2,10 @@
 """
 image-mcp -- the MCP server behind Kevin's `image`, `edit` and `video` tools.
 
-It drives a ComfyUI instance running FLUX.2 (klein 9B by default) for pictures
+It drives a ComfyUI instance running FLUX.2 (dev by default) for pictures
 and LTX 2.3 for video, and serves streamable HTTP on :9300.
 
-  * The chat model writes the prompt. FLUX.2 klein is distilled for 4 steps
-    and has no negative prompt.
+  * The chat model writes the prompt. FLUX.2 has no negative prompt.
   * VRAM is shared with Ollama by a SWAP (gpu_swap.py): unload Ollama's
     models, generate, free ComfyUI's memory, reload them. One job at a time
     (a lock), because two overlapping swaps would fight over the card.
@@ -19,8 +18,8 @@ and LTX 2.3 for video, and serves streamable HTTP on :9300.
     "wide" have the shape of a US Letter page, so a picture prints on a whole
     page. The model files are set by IMAGE_UNET, IMAGE_TEXT_ENCODER,
     IMAGE_VAE and IMAGE_STEPS, and the number of pictures by IMAGE_OPTIONS.
-    FLUX.2 dev also needs IMAGE_GUIDANCE, and can use a turbo LoRA
-    (IMAGE_LORA) to draw in 8 steps.
+    FLUX.2 dev also needs IMAGE_GUIDANCE, and draws in 8 steps with a
+    turbo LoRA (IMAGE_LORA).
 """
 import os
 import threading
@@ -38,19 +37,20 @@ import gpu_swap
 import video
 
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://comfyui:8188").rstrip("/")
-IMAGE_UNET = os.environ.get("IMAGE_UNET", "flux-2-klein-9b.safetensors")
-IMAGE_TEXT_ENCODER = os.environ.get("IMAGE_TEXT_ENCODER", "qwen_3_8b.safetensors")
+IMAGE_UNET = os.environ.get("IMAGE_UNET", "flux2-dev-Q4_K_M.gguf")
+IMAGE_TEXT_ENCODER = os.environ.get("IMAGE_TEXT_ENCODER",
+                                    "mistral_3_small_flux2_fp4_mixed.safetensors")
 IMAGE_VAE = os.environ.get("IMAGE_VAE", "flux2-vae.safetensors")
-IMAGE_STEPS = int(os.environ.get("IMAGE_STEPS", "4"))   # klein is distilled for 4
-IMAGE_LORA = os.environ.get("IMAGE_LORA", "")
-# klein takes no guidance, so 0 leaves it out. FLUX.2 dev wants about 4.
-IMAGE_GUIDANCE = float(os.environ.get("IMAGE_GUIDANCE", "0"))
+IMAGE_STEPS = int(os.environ.get("IMAGE_STEPS", "8"))   # the turbo LoRA is made for 8
+IMAGE_LORA = os.environ.get("IMAGE_LORA", "Flux_2-Turbo-LoRA_comfyui.safetensors")
+# FLUX.2 dev wants about 4. 0 leaves it out, for a model that takes none.
+IMAGE_GUIDANCE = float(os.environ.get("IMAGE_GUIDANCE", "4"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434").rstrip("/")
 GPU_SWAP = os.environ.get("GPU_SWAP", "1") != "0"
-# klein sometimes draws an extra arm or leg, and one of four is usually clean,
-# so a request makes four options in one batch. This is also the most a request
-# may ask for, so that a slow model ends before the chat stops waiting.
-OPTIONS = int(os.environ.get("IMAGE_OPTIONS", "4"))
+# A picture sometimes has an extra arm or leg, so a request makes a few to pick
+# from. This is also the most a request may ask for, so that a slow model ends
+# before the chat stops waiting.
+OPTIONS = int(os.environ.get("IMAGE_OPTIONS", "2"))
 _GEN_LOCK = threading.Lock()
 HOST = os.environ.get("MCP_HTTP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MCP_HTTP_PORT", "9300"))

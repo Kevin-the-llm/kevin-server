@@ -70,6 +70,16 @@ class Swap(unittest.TestCase):
         self.assertEqual((before, free), ([], True))
         self.assertEqual(gpu_swap.restore("u", before, o), [])
 
+    def test_a_model_first_loaded_during_the_image_is_moved_to_the_gpu(self):
+        """Another program had the card, so no model was loaded. A chat during
+        the image then loaded one, mostly on the CPU (2026-12-24)."""
+        o = FakeOllama([])
+        before, _ = gpu_swap.unload("u", o, sleep=lambda s: None)
+        o.models["gemma4:26b"] = m26(size_vram=2 * GB)
+        self.assertEqual(gpu_swap.restore("u", before, o, sleep=lambda s: None), [])
+        self.assertEqual(o.models["gemma4:26b"]["size_vram"], 19 * GB)
+        self.assertEqual(o.models["gemma4:26b"]["ctx"], 65536)
+
     def test_a_busy_model_times_out_and_the_image_still_runs(self):
         o, c = FakeOllama([m26()], stuck=True), Clock()
         before, free = gpu_swap.unload("u", o, sleep=c.sleep, clock=c, wait=1.0)
