@@ -278,6 +278,33 @@ paths:
                   kind: {type: string, enum: [weather, clock, home]}
                   form: {type: string, description: As in /api/quick.}
         "401": {description: Sign in again.}
+  /api/effort:
+    post:
+      summary: Should the chat model think before it answers this ask?
+      description: >
+        The app asks this before it sends an ask to the chat model, and picks
+        the chat entry that thinks or the one that does not. The chat model
+        sorts the ask itself (EFFORT_MODEL, errand-runner/effort.py). Nothing
+        is done or kept. "think" is true when it is off, slow or not sure.
+        Open to every signed-in account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string, description: What the person said or typed.}
+      responses:
+        "200":
+          description: The model should think, or not.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  think: {type: boolean}
+        "401": {description: Sign in again.}
   /api/voice/stt:
     post:
       summary: The words in one recorded sentence (speech to text).

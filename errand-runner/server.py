@@ -34,6 +34,7 @@ import addons
 import apps
 import clock
 import discovery
+import effort
 import forecast
 import guard
 import ha
@@ -558,6 +559,18 @@ class Api(http.server.BaseHTTPRequestHandler):
             reply["form"] = got["form"]
         return self._send(200, reply)
 
+    def _effort(self, n):
+        """Should the chat model think before it answers this ask? Open to
+        every signed-in account: it only sorts the words, and does nothing."""
+        if not self._account():
+            return None
+        try:
+            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+        except ValueError:
+            body = {}
+        text = body.get("text") if isinstance(body, dict) else ""
+        return self._send(200, {"think": effort.should_think(text)})
+
     def _voice(self, path, n):
         """The voice doors: speech to words, words to speech, and the voice
         Kevin speaks in. Open to every signed-in account; nothing behind them
@@ -722,6 +735,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._quick(n, quick.answer_weather)
         if self.path.split("?")[0].rstrip("/") == "/api/quick/locked":
             return self._quick(n, quick.answer_locked)
+        if self.path.split("?")[0].rstrip("/") == "/api/effort":
+            return self._effort(n)
         who = self._who()
         if not who:
             return None
