@@ -155,15 +155,16 @@ def _message(f):
                 return json.loads(buf.decode())
 
 
-def _command(cmd):
-    """Send one websocket command to Home Assistant; return its `result`."""
+def _command(cmd, wait=20):
+    """Send one websocket command to Home Assistant; return its `result`.
+    `wait`: seconds for the connection, and again for each answer."""
     if not URL or not TOKEN:
         raise Unavailable("Home Assistant is not connected to the errand runner.")
     u = urllib.parse.urlsplit(URL)
     if u.scheme != "http":
         raise Unavailable("Home Assistant must be reached over plain http here.")
     try:
-        with socket.create_connection((u.hostname, u.port or 80), 20) as s:
+        with socket.create_connection((u.hostname, u.port or 80), wait) as s:
             f = s.makefile("rb")
             key = base64.b64encode(os.urandom(16)).decode()
             s.sendall(("GET /api/websocket HTTP/1.1\r\nHost: %s\r\n"
@@ -209,11 +210,22 @@ def remove_event(summary, start):
 
 ASSIST_AGENT = "conversation.home_assistant"
 ASSIST_WAIT = 5     # seconds; the app waits longer (lib/api.dart quickPatience)
+PREVIEW_WAIT = 2    # seconds; it comes before an assist, in the same patience
 
 
 class Late(Unavailable):
     """Home Assistant got the sentence but did not answer in time. It may have
     done it, so the ask must NOT go to the model too (it would run twice)."""
+
+
+def preview(text):
+    """What the built-in agent WOULD do with this sentence, without doing it:
+    its "match", "intent" and "targets", or None when it knows no such
+    sentence. Raises Unavailable when Home Assistant does not say."""
+    result = _command({"type": "conversation/agent/homeassistant/debug",
+                       "sentences": [text], "language": "en"}, wait=PREVIEW_WAIT)
+    previews = (result or {}).get("results") or [None]
+    return previews[0]
 
 
 def assist(text):

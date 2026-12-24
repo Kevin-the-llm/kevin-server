@@ -92,6 +92,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `TZ` | Your time zone. Reminders and quiet hours use local time |
 | `ERRAND_ADDONS` | Optional: your own Python modules to load, comma-separated. See below |
 | `QUICK_MODEL`, `OLLAMA_URL` | Optional: a small Ollama model (for example `qwen3:1.7b`) that rewrites a house command Home Assistant's matcher did not understand into one plain sentence for that matcher. It never acts itself. Unset means off |
+| `LOCKED_PHONE_ENTITIES` | Optional: Home Assistant entities that also work from a locked phone, comma-separated, for example `script.start_dishwasher`. Lights, switches, fans, thermostats, media players and vacuums always do; locks, garage doors, covers and alarm systems do not |
 | `QUICK_LOG_MISSES` | `1` prints each ask the quick door (`/api/quick`) could not do, to find phrases to teach Home Assistant. Off by default: it puts what people say in the log |
 
 #### Add-ons

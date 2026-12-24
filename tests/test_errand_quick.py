@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
 
 import ha  # noqa: E402
 import quick  # noqa: E402
+import quick_locked  # noqa: E402
 import quick_rewrite  # noqa: E402
 
 SKY = {"sky": "cloudy", "text": "Mostly Cloudy", "temp": 54, "unit": "F",
@@ -251,6 +252,109 @@ class Rewrite(Fake):
     def test_asks_for_later_never_reach_the_small_model(self):
         self.assertIsNone(self.ask("make the tv go at 5"))
         self.assertEqual(self.rewritten, [])
+
+
+def preview_of(intent, *entity_ids):
+    """What ha.preview says for a sentence Home Assistant understands."""
+    targets = {entity_id: {"matched": True} for entity_id in entity_ids}
+    return {"match": True, "intent": {"name": intent}, "targets": targets}
+
+
+class LockedPhone(Fake):
+    """What a locked phone may do. The previews are what Home Assistant
+    2026.10 answered for these sentences."""
+    PREVIEWS = {
+        "turn on the tv": preview_of("HassTurnOn", "media_player.tv"),
+        "is the office light on": preview_of("HassGetState", "light.office"),
+        "start the dishwasher": preview_of("HassTurnOn", "script.start_dishwasher"),
+        "open sesame": preview_of("HassTurnOn", "script.open_sesame"),
+        "unlock the front door": preview_of("HassTurnOff", "lock.front_door"),
+        "is the front door locked": preview_of("HassGetState", "lock.front_door"),
+        "open the garage door": preview_of("HassTurnOn", "cover.garage"),
+        "where is ann": preview_of("HassGetState", "person.ann"),
+        "turn off the hallway": preview_of("HassTurnOff", "light.hall", "lock.hall"),
+        "add milk to the shopping list": preview_of("HassShoppingListAddItem"),
+        "turn on everything": preview_of("HassTurnOn"),
+        "good night house": {"match": True, "source": "trigger"},
+        # Not matched, but Home Assistant would guess and unlock the door.
+        "turn off the front door": {"match": False, "targets": {},
+                                    "intent": {"name": "HassTurnOff"}},
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.rewrites = {}
+        self._old_locked = ha.preview, quick_rewrite.rewrite, quick_locked.MORE_SAFE_ENTITIES
+        ha.preview = self.PREVIEWS.get
+        quick_rewrite.rewrite = lambda t: self.rewrites.get(t)
+        quick_locked.MORE_SAFE_ENTITIES = {"script.start_dishwasher"}
+
+    def tearDown(self):
+        ha.preview, quick_rewrite.rewrite, quick_locked.MORE_SAFE_ENTITIES = self._old_locked
+        super().tearDown()
+
+    def ask(self, text, sky=SKY):
+        return quick.answer_locked(text, lambda: sky)
+
+    def test_safe_devices_work(self):
+        self.assertEqual(self.ask("Turn on the TV")["text"], "Turned on the TV")
+        self.assertEqual(self.ask("Is the office light on?")["text"], "No, off")
+
+    def test_a_named_script_works_and_any_other_waits(self):
+        self.ask("start the dishwasher")
+        self.assertEqual(self.sent, ["start the dishwasher"])
+        self.assertIsNone(self.ask("open sesame"))
+        self.assertEqual(self.sent, ["start the dishwasher"])
+
+    def test_the_weather_and_the_clock_work(self):
+        self.assertEqual(self.ask("weather")["kind"], "weather")
+        self.assertEqual(self.ask("Set a timer for 5 minutes")["kind"], "clock")
+        self.assertEqual(self.ask("wake me up at 6:30")["kind"], "clock")
+        self.assertEqual(self.sent, [])
+
+    def test_the_rest_waits_for_the_unlock_and_never_reaches_the_house(self):
+        for text in ("unlock the front door", "is the front door locked",
+                     "open the garage door", "where is Ann", "turn off the hallway",
+                     "add milk to the shopping list", "turn on everything",
+                     "good night house", "turn off the front door", "sing a song"):
+            self.assertIsNone(self.ask(text), text)
+        self.assertEqual(self.sent, [])
+
+    def test_a_rewrite_is_checked_too(self):
+        self.rewrites = {"make the tv go": "turn on the tv",
+                         "do the hallway": "turn off the hallway"}
+        self.assertEqual(self.ask("make the tv go")["text"], "Turned on the TV")
+        self.assertIsNone(self.ask("do the hallway"))
+        self.assertEqual(self.sent, ["turn on the tv"])
+
+    def test_an_unknown_device_is_never_rewritten(self):
+        self.rewrites = {"turn off the front door": "turn on the tv"}
+        self.assertIsNone(self.ask("turn off the front door"))
+        self.assertEqual(self.sent, [])
+
+    def test_a_late_check_never_reaches_the_house(self):
+        clock = iter([0, quick.REWRITE_DEADLINE + 1])
+        old_monotonic = quick.time.monotonic
+        quick.time.monotonic = lambda: next(clock)
+        try:
+            self.assertIsNone(self.ask("turn on the tv"))
+        finally:
+            quick.time.monotonic = old_monotonic
+        self.assertEqual(self.sent, [])
+
+    def test_no_check_no_house(self):
+        def down(t):
+            raise ha.Unavailable("no")
+        ha.preview = down
+        self.assertIsNone(self.ask("turn on the tv"))
+        self.assertEqual(self.sent, [])
+
+    def test_a_switch_that_opens_the_house_waits(self):
+        for entity_id in ("switch.garage_door", "switch.front_gate", "cover.blinds",
+                          "alarm_control_panel.home", "lock.front_door"):
+            self.assertFalse(quick_locked.is_safe_entity(entity_id), entity_id)
+        for entity_id in ("switch.garage_light", "light.front_door", "switch.coffee"):
+            self.assertTrue(quick_locked.is_safe_entity(entity_id), entity_id)
 
 
 class Agent(unittest.TestCase):
