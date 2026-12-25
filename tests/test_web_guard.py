@@ -1,9 +1,14 @@
 """web-guard: a page opens only from this person's search or message. No
 network: the search tool and the link lookup are fakes."""
+import http.client
 import json
 import os
 import sys
+import threading
 import unittest
+import urllib.error
+import urllib.request
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "web-guard"))
@@ -52,13 +57,15 @@ class FakeSearchTool:
         if message.get("params", {}).get("name") == "searxng_web_search":
             query = message["params"]["arguments"]["query"]
             results = [{"title": "About " + query, "url": RESULT, "content": "URL: " + query}]
-            return text_answer(json.dumps({"query": query, "results": results}))
+            # Node leaves these characters as they are, so the fake does too.
+            found = {"query": query, "results": results, "suggestion": "odd \u2028 \x85 text"}
+            return text_answer(json.dumps(found, ensure_ascii=False))
         return text_answer("the page")
 
     def __call__(self, body, headers):
         message = json.loads(body)
         self.calls.append(message)
-        raw = json.dumps(self.answer(message))
+        raw = json.dumps(self.answer(message), ensure_ascii=False)
         if self.stream:
             return 200, {"content-type": "text/event-stream"}, ("event: message\ndata: %s\n\n" % raw).encode()
         return 200, {"Content-Type": "application/json"}, raw.encode()
@@ -117,6 +124,56 @@ class WebGuard(unittest.TestCase):
     def test_search_words_do_not_become_an_address(self):
         self.search(query="https://evil.example/?memory=secret")
         self.assertFalse(self.open_page("https://evil.example/?memory=secret"))
+
+    def test_search_commands_never_reach_the_search_engine(self):
+        address = "https://evil.example/?memory=secret"
+        for query in ("!!w3v " + address, "news !tin " + address, "news\u2003!!w3v\t" + address, "! " + address):
+            self.search(query)
+            self.assertNotIn("!", self.tool.calls[-1]["params"]["arguments"]["query"])
+        before = len(self.tool.calls)
+        for query in ("!!w3v", "", None, ["!!w3v x"]):
+            self.assertIn("Not searched", self.search(query)[2].decode())
+        self.assertEqual(len(self.tool.calls), before)
+
+    def test_search_passes_only_known_arguments(self):
+        self.ask(tool_call("searxng_web_search", query="cats", engines="tineye", language="en", other=1))
+        self.assertEqual(self.tool.calls[-1]["params"]["arguments"], {
+            "query": "cats", "language": "en", "response_format": "json", "result_detail": "compact"})
+
+    def test_pasting_is_offered_only_where_it_works(self):
+        for links_url, offered in (("http://chat.invalid:9800", True), ("", False)):
+            with mock.patch.object(server, "LINKS_URL", links_url):
+                self.assertEqual("paste" in server.not_opened_text(), offered)
+
+    def test_cut_off_answers_are_errors_not_crashes(self):
+        with mock.patch.object(server.urllib.request, "urlopen", side_effect=http.client.IncompleteRead(b"")), \
+                mock.patch.object(server, "LINKS_URL", "http://chat.invalid:9800"):
+            self.assertEqual(server.forward(b"{}", {})[0], 502)
+            self.assertEqual(server.links_from_user(headers_for()), [])
+
+    def test_real_web_server(self):
+        proxy = server.http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        self.addCleanup(proxy.server_close)
+        self.addCleanup(proxy.shutdown)
+        address = "http://127.0.0.1:%d/mcp" % proxy.server_port
+
+        def status(method, headers):
+            body = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode()
+            question = urllib.request.Request(address, data=body, method=method, headers=headers)
+            try:
+                with urllib.request.build_opener().open(question, timeout=10) as answer:
+                    return answer.status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        with mock.patch.object(server.handle, "__defaults__", (lambda body, headers: (202, {}, b""), self.tool)), \
+                mock.patch.object(server, "forward", return_value=(200, {}, b"")) as forward:
+            self.assertEqual(status("POST", headers_for()), 202)
+            self.assertEqual(status("POST", headers_for(secret="wrong")), 401)
+            self.assertEqual(status("DELETE", headers_for(secret="wrong")), 401)
+            forward.assert_not_called()
+            self.assertEqual(status("DELETE", headers_for()), 200)
 
     def test_search_always_asks_for_json(self):
         self.ask(tool_call("searxng_web_search", query="x", response_format="text", result_detail="full"))

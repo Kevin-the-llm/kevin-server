@@ -11,14 +11,18 @@ Rules (Python decides, no model is asked):
   * A page is opened only when its whole address came from this person's own
     search in the last hour, or from a message this person wrote in this chat.
     An address the model wrote or changed itself is refused.
+  * Search words that start with "!" are taken out. They are commands to the
+    search engine, and some make it open an address.
   * Batches and every other MCP method are refused, so nothing hides there.
 
 Not covered: the words of a search still go to the search engines.
 """
 import hmac
+import http.client
 import http.server
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -36,6 +40,9 @@ SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
 SEARCH_TOOL = "searxng_web_search"
 READ_TOOL = "web_url_read"
 ALLOWED_TOOLS = (SEARCH_TOOL, READ_TOOL)
+# "engines" is left out: one engine (TinEye) downloads the address it is asked for.
+SEARCH_ARGUMENTS = ("query", "pageno", "time_range", "language", "safesearch",
+                    "min_score", "num_results", "categories")
 ALLOWED_METHODS = ("initialize", "ping", "tools/list", "tools/call")
 
 REMEMBER_SECONDS = 60 * 60
@@ -44,8 +51,8 @@ MAX_PEOPLE = 200
 MAX_BODY = 1024 * 1024
 PASS_UP = ("content-type", "accept", "mcp-session-id", "mcp-protocol-version")
 PASS_DOWN = ("content-type", "mcp-session-id", "cache-control")
-NOT_OPENED = ("Not opened: this link is not from a search or from the user. "
-              "Search for the page first, or ask the user to paste the link.")
+NOT_OPENED = "Not opened: this link is not from a search or from the user. Search for the page first"
+NO_SEARCH_WORDS = 'Not searched: use plain words. Words that start with "!" are not allowed.'
 
 
 def clean_address(address):
@@ -126,7 +133,7 @@ def links_from_user(headers):
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=15) as response:
             links = json.loads(response.read(MAX_BODY)).get("links")
-    except (OSError, ValueError, AttributeError):
+    except (OSError, http.client.HTTPException, ValueError, AttributeError):
         return []
     return links if isinstance(links, list) else []
 
@@ -146,7 +153,8 @@ def messages_in(raw, content_type):
     text = raw.decode("utf-8", "replace")
     pieces = [text]
     if "text/event-stream" in (content_type or ""):
-        pieces = [line[5:] for line in text.splitlines() if line.startswith("data:")]
+        # Not splitlines(): it also cuts at odd characters inside a result.
+        pieces = [line[5:] for line in text.split("\n") if line.startswith("data:")]
     messages = []
     for piece in pieces:
         try:
@@ -223,7 +231,7 @@ def forward(body, headers, method="POST"):
             return response.status, dict(response.headers), response.read()
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers or {}), error.read()
-    except OSError as error:   # down, refused or too slow: say so, do not hang up
+    except (OSError, http.client.HTTPException) as error:   # down, too slow or cut off: say so
         return json_answer(502, {"error": "The search tool did not answer (%s)" % type(error).__name__})
 
 
@@ -242,10 +250,24 @@ def list_tools(message, headers, send):
     return json_answer(status, keep_allowed_tools(answer))
 
 
+def plain_words(query):
+    """The search words without the ones that are commands. "!!w3v ADDRESS"
+    makes SearXNG send the reader to a service that opens ADDRESS."""
+    if not isinstance(query, str):
+        return ""
+    # The same split as SearXNG's own, so no command is missed.
+    words = re.split(r"\s+", query)
+    return " ".join(word for word in words if word and not word.startswith("!"))
+
+
 def search(message, arguments, person, headers, send):
     """A web search. Its result addresses are remembered for this person."""
+    query = plain_words(arguments.get("query"))
+    if not query:
+        return tool_refused(message.get("id"), NO_SEARCH_WORDS)
+    arguments = {name: arguments[name] for name in SEARCH_ARGUMENTS if name in arguments}
     # JSON, because in plain text a description could pass for an address.
-    arguments = dict(arguments, response_format="json", result_detail="compact")
+    arguments.update(query=query, response_format="json", result_detail="compact")
     message = dict(message, params={"name": SEARCH_TOOL, "arguments": arguments})
     status, answer_headers, raw, answer = send_and_read(message, headers, send)
     if status == 200 and answer is not None:
@@ -253,11 +275,19 @@ def search(message, arguments, person, headers, send):
     return status, answer_headers, raw
 
 
+def not_opened_text():
+    """What the model reads when a page stays shut. It offers pasting only
+    where a pasted link can work."""
+    if LINKS_URL:
+        return NOT_OPENED + ", or ask the user to paste the link."
+    return NOT_OPENED + "."
+
+
 def read_page(message, arguments, person, headers, send, user_links):
     """Opens a page, if a search found it or the person wrote its address."""
     address = arguments.get("url")
     if not may_open(address, person, headers, user_links):
-        return tool_refused(message.get("id"), NOT_OPENED)
+        return tool_refused(message.get("id"), not_opened_text())
     arguments = dict(arguments, url=clean_address(address))
     message = dict(message, params={"name": READ_TOOL, "arguments": arguments})
     return send(json.dumps(message).encode(), headers)
