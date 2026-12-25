@@ -61,10 +61,10 @@ Until 0.2.x a person's key was only the part of the email before the `@`
 
 The errand runner answers `GET /.well-known/kevin` with the addresses of
 Kevin's other servers, from `KEVIN_ERRANDS_URL`, `KEVIN_NTFY_URL`,
-`KEVIN_MAIL_URL`, `KEVIN_LINKS_URL` and `KEVIN_SECURE_URL` (each `https://host`). Route that one
-path on the chat server's host to the errand runner's app API port; the
-kevin-deploy chart does. The apps read it after a person types the chat
-address, so they never guess a server's name.
+`KEVIN_MAIL_URL`, `KEVIN_CALENDAR_URL`, `KEVIN_LINKS_URL` and `KEVIN_SECURE_URL`
+(each `https://host`). Route that one path on the chat server's host to the
+errand runner's app API port; the kevin-deploy chart does. The apps read it after
+a person types the chat address, so they never guess a server's name.
 
 ## Settings
 
@@ -76,7 +76,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `ERRAND_OWNERS` | Comma-separated email addresses of the people who may have errands |
-| `KEVIN_ERRANDS_URL`, `KEVIN_NTFY_URL`, `KEVIN_MAIL_URL`, `KEVIN_LINKS_URL`, `KEVIN_SECURE_URL` | Public addresses listed at `/.well-known/kevin` for the apps |
+| `KEVIN_ERRANDS_URL`, `KEVIN_NTFY_URL`, `KEVIN_MAIL_URL`, `KEVIN_CALENDAR_URL`, `KEVIN_LINKS_URL`, `KEVIN_SECURE_URL` | Public addresses listed at `/.well-known/kevin` for the apps |
 | `CHAT_URL` | The chat server, to check app logins and reach the nudge model |
 | `CHAT_SERVER` | `librechat` (default) or `openwebui` |
 | `NUDGE_AGENT_ID`, `NUDGE_API_KEY` | A tool-less LibreChat agent or Open WebUI model that words the nudges, and an API key. Unset means plain wording |
