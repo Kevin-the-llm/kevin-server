@@ -1,5 +1,5 @@
-# PR description check, from kevin-the-llm/.github (changes there reach
-# every Kevin repo). Fails while the description still has the
+# PR description check, from kevin-the-llm/.github (pinned; Renovate moves the pin
+# when it changes). Fails while the description still has the
 # "Requested by … · project thread" line from Claude project threads.
 #
 # The check is "description / description". To make it block merges, add
@@ -20,4 +20,4 @@ permissions: {}
 
 jobs:
   description:
-    uses: kevin-the-llm/.github/.github/workflows/description-check.yml@main
+    uses: kevin-the-llm/.github/.github/workflows/description-check.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main

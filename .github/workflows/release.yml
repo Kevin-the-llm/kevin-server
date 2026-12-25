@@ -72,7 +72,7 @@ jobs:
       attestations: write
       artifact-metadata: write
       packages: write
-    uses: kevin-the-llm/.github/.github/workflows/attest-oci.yml@69afb92683e08d2a1bfc7010305e3fa77280f734
+    uses: kevin-the-llm/.github/.github/workflows/attest-oci.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
     with:
       images: ${{ needs.publish.outputs.images }}
 
