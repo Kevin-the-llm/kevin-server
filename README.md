@@ -19,6 +19,7 @@ building the services themselves.
 | `image-mcp` | Pictures, picture edits and short videos with ComfyUI | 9300 |
 | `memory-mcp` | Facts the household asks Kevin to remember | 9400 |
 | `kiwix-mcp` | Wikipedia answers from an offline Kiwix copy | 9600 |
+| `web-guard` | Passes a web search tool to the chat, and opens only pages that a search found or the person linked | 9210 |
 
 ## How a caller proves who it is
 
@@ -152,6 +153,19 @@ nudges. An add-on that fails to load stops the start.
 | --- | --- |
 | `KIWIX_URL` | The kiwix-serve address |
 | `KIWIX_BOOK` | The book name, default `wikipedia` |
+
+### web-guard
+
+A web page can tell the chat model to put private facts in an address and
+open it. This proxy opens a page only when the whole address came from the
+person's own search in the last hour, or from a message they wrote in the
+chat. The words of a search still go to the search engines.
+
+| Variable | Meaning |
+| --- | --- |
+| `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
+| `SEARCH_MCP_URL` | The [mcp-searxng](https://github.com/ihor-sokoliuk/mcp-searxng) address, ending in `/mcp` |
+| `LINKS_URL` | Optional: the chat server's helper that lists the links in a person's messages. Unset, only search results open |
 
 ## Tests
 
