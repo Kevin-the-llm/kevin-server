@@ -1,5 +1,5 @@
-# Claude security review, from kevin-the-llm/.github (changes there reach
-# every Kevin repo). Clean -> the security bot approves.
+# Claude security review, from kevin-the-llm/.github (pinned; Renovate moves the pin
+# when it changes). Clean -> the security bot approves.
 #
 # Keep the job id "security-review": the check is
 # "security-review / security-review", and the protect-main ruleset requires
@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: kevin-the-llm/.github/.github/workflows/claude-security-review.yml@main
+    uses: kevin-the-llm/.github/.github/workflows/claude-security-review.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
     with:
       project_context: >-
         Kevin's server-side services (errand runner, MCP servers for memory, image,
