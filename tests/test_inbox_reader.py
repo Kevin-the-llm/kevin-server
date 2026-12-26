@@ -134,7 +134,7 @@ class Checks(unittest.TestCase):
 
     def test_facts_must_be_in_the_item(self):
         facts = ["Sam is allergic to peanuts.", "Sam is allergic to 3 things.",
-                 "The front door is always open.", {"fact": "x"}]
+                 "Sam is not allergic to peanuts.", "The front door is always open.", {"fact": "x"}]
         self.assertEqual(answer.good_facts(facts, self.ITEM), ["Sam is allergic to peanuts."])
 
     def test_an_event_has_its_own_time(self):
@@ -240,6 +240,15 @@ class Reading(unittest.TestCase):
         self.take(an_item("My sleeping bag is at Dad's", written_by="person"), said)
         self.assertEqual(self.kevin.saved, {})
         self.assertEqual(self.state(), [("read", "")])
+
+    def test_a_correction_is_not_a_known_fact(self):
+        for text, memory in (("Anna is not allergic to peanuts", "Anna is allergic to peanuts"),
+                             ("Anna has no dog", "Anna has a dog"),
+                             ("Sam's bus is number 12", "Sam's bus is number 14"),
+                             ("It is so", "It is so")):
+            self.assertFalse(reader._says_the_same(text, memory), text)
+        self.assertTrue(reader._says_the_same("Anna is allergic to peanuts.",
+                                              "Anna is allergic to peanuts"))
 
     def test_a_changed_item_takes_back_what_it_led_to(self):
         self.take(an_item(self.TEXT), self.CAMPING)

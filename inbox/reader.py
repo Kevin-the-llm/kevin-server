@@ -89,14 +89,23 @@ def _checked_answer(owner, item, now):
 
 
 def _is_known(fact, memories):
-    """True when a memory says this already. "Remember that..." in a chat is
-    saved there and then, and the same message comes here a moment later."""
+    """True when a memory says just this already. "Remember that..." in a chat
+    is saved there and then, and the same message comes here a moment later."""
     for memory in memories:
-        has_words = words.words_of(fact) <= words.words_of(memory)
-        has_numbers = words.numbers_of(fact) <= words.numbers_of(memory)
-        if has_words and has_numbers:
+        if _says_the_same(fact, memory):
             return True
     return False
+
+
+def _says_the_same(fact, memory):
+    """True for the same words. "Sam is not allergic" is a correction of "Sam
+    is allergic", so a "not" in only one of them makes it new."""
+    fact_words = words.words_of(fact)
+    if not fact_words or fact_words != words.words_of(memory):
+        return False
+    if words.says_not(fact) != words.says_not(memory):
+        return False
+    return words.numbers_of(fact) == words.numbers_of(memory)
 
 
 def _question(item, memories, now):

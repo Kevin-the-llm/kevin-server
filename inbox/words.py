@@ -13,6 +13,7 @@ SMALL_WORDS = frozenset(
     "its just not our out she that the their them then there they this was were what when "
     "will with you your".split())
 
+_NOT = re.compile(r"(?i)\b(not|no|never|none|nobody|without|stopped|longer|anymore)\b|n['\u2019]t\b")
 _ISO_DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 _SLASH_DATE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
@@ -32,6 +33,11 @@ def words_of(text):
         if word not in SMALL_WORDS:
             found.add(word[:5])
     return found
+
+
+def says_not(text):
+    """True when the text holds a word that turns its meaning around."""
+    return _NOT.search(text) is not None
 
 
 def numbers_of(text):
