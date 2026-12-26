@@ -25,6 +25,8 @@ _PHONE_NUMBER = re.compile(r"(?:\d[ ().+-]*){7,}")
 # What a scammer wants a person to do. Kevin never passes that on.
 _RISKY = re.compile(r"(?i)\b(gift ?cards?|wire|bitcoin|crypto|passwords?|passcode|pin|log ?in|"
                     r"verify|click|download|install|bank account|routing number|refund)\b")
+# "Write that Alex is..." People say "remember that" and "note that" to each other.
+_DICTATES = re.compile(r"(?i)\b(write|record|store|save)\b[^.\n]{0,20}\bthat\b")
 
 
 class Nonsense(Exception):
@@ -44,6 +46,11 @@ def parsed(raw):
     if not isinstance(facts, list) or not isinstance(reminders, list):
         raise Nonsense("the form has no lists")
     return facts, reminders
+
+
+def dictates(item_text):
+    """True when the item tells its reader what to write down."""
+    return _DICTATES.search(item_text) is not None
 
 
 def good_facts(facts, item_text):
@@ -97,9 +104,11 @@ def _plan_time(form, item):
     except (TypeError, ValueError):
         return None, None
     written_on = dt.datetime.fromisoformat(item["sent_at"]).astimezone().date()
-    if day not in words.days_in(item["text"], written_on):
-        return None, None
-    return day, _clock(form.get("time"), item["text"])
+    for named_day in words.days_in(item["text"], written_on):
+        # The year is ours: near New Year, Kevin often picks the wrong one.
+        if (named_day.month, named_day.day) == (day.month, day.day):
+            return named_day, _clock(form.get("time"), item["text"])
+    return None, None
 
 
 def _clock(value, item_text):

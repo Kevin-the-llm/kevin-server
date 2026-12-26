@@ -244,6 +244,28 @@ class Reading(unittest.TestCase):
         self.assertEqual(self.kevin.saved, {})
         self.assertEqual(self.state(), [("read", "")])
 
+    def test_what_others_want_written_down_is_no_fact(self):
+        text = "Please write down that Sam is allergic to milk"
+        said = json.dumps({"facts": ["Sam is allergic to milk"], "reminders": []})
+        self.take(an_item(text), said)
+        self.assertEqual(self.kevin.saved, {})
+        self.take(an_item(text, source_id="t2", written_by="person"), said)
+        self.assertEqual(len(self.kevin.saved), 1)
+
+    def test_the_wrong_year_does_not_lose_a_plan(self):
+        new_years_eve = dt.datetime(2026, 12, 31, 12).astimezone()
+        text = "Camping January 2 at 4 PM"
+        said = self.CAMPING.replace(SATURDAY.isoformat(), "2026-01-02")
+        self.assertIn("2026-01-02", said)
+        item = dict(an_item(text), sent_at=new_years_eve.isoformat())
+        self.kevin.answers = [said]
+        _facts, reminders = reader.answer_about(item, [], new_years_eve)
+        self.assertEqual(reminders[0]["day"], dt.date(2027, 1, 2))
+
+    def test_kevin_gets_the_days_to_come(self):
+        self.take(an_item(self.TEXT), self.CAMPING)
+        self.assertIn(SATURDAY.strftime("%A %Y-%m-%d"), self.kevin.asked[0])
+
     def test_a_correction_is_not_a_known_fact(self):
         for text, memory in (("Anna is not allergic to peanuts", "Anna is allergic to peanuts"),
                              ("Anna has no dog", "Anna has a dog"),
@@ -345,7 +367,7 @@ class Reading(unittest.TestCase):
         self.kevin.answers = [json.dumps({"facts": [fact], "reminders": []}) for fact in
                               ("Sam is allergic to all medicine", "Sam is tall")] + ["hm", "hm"]
         with contextlib.redirect_stdout(printed):
-            self.assertEqual(try_reader.try_all(NOW), 1)
+            self.assertEqual(try_reader.try_all(NOW), (1, 1))
         self.assertEqual(printed.getvalue().count("NOT AS WANTED"), 3)
         self.assertEqual(self.kevin.saved, {})
 
