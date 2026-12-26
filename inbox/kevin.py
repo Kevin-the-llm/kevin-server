@@ -68,6 +68,17 @@ def answer_memory(owner, name, keep):
     return _call("POST", _memory_address(name), {"keep": keep}, _as(owner))
 
 
+def write_memory(owner, content):
+    """Keep what the person typed as a new memory."""
+    form = {"content": content, "source": "chat", "written_by": "person"}
+    return _call("POST", MEMORY_URL + "/memories", form, _as(owner))
+
+
+def change_memory(owner, name, content):
+    """Put the person's own words in a memory."""
+    return _call("PUT", _memory_address(name), {"content": content}, _as(owner))
+
+
 def delete_memory(owner, name):
     """Remove a memory for good."""
     return _call("DELETE", _memory_address(name), None, _as(owner))

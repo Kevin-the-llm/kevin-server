@@ -11,7 +11,9 @@ joins by making that call, and nothing in Kevin has to change for it.
 The Kevin app also shows the person's memories, which memory-mcp keeps:
 
   GET    /api/memories         all of them, with those that wait for a yes
+  POST   /api/memories         {"content": "..."} a new one, in their own words
   POST   /api/memories/<name>  {"keep": true or false} for one that waits
+  PUT    /api/memories/<name>  {"content": "..."} other words for one
   DELETE /api/memories/<name>  forget one
 
 WHOSE ITEM IS THIS? A phone sends the person's chat login, and the chat server
@@ -31,6 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import guard
 import intake
 import item as items
 import kevin
@@ -44,6 +47,7 @@ WHO_AM_I_PATHS = {"librechat": "/api/user", "openwebui": "/api/v1/auths/"}
 MAX_BODY = 256 * 1024
 MAX_ITEMS_A_DAY = 1000
 MEMORIES = "/api/memories"
+MAX_MEMORY = 2000           # characters, the same limit as in memory-mcp
 LOGIN_SECONDS = 60          # how long a checked login is remembered
 
 _logins = {}                # token -> (person, when it was checked)
@@ -185,6 +189,24 @@ def answer_memory(person, name, form):
     return ask_memories(kevin.answer_memory, person, name, form["keep"])
 
 
+def write_memory(person, name, form):
+    """What the person typed, as a new memory or, with a name, in place of an
+    old one -> (status, answer). The guard reads it first."""
+    if person in SHARED_LOGINS:
+        return 403, {"error": "a shared login has no memory of its own"}
+    if not isinstance(form, dict) or not isinstance(form.get("content"), str):
+        return 400, {"error": 'send {"content": "the words to remember"}'}
+    content = guard.clean(form["content"])
+    if not content or len(content) > MAX_MEMORY:
+        return 400, {"error": "a memory has 1 to %d characters" % MAX_MEMORY}
+    problem = guard.problem_with_memory(content)
+    if problem:
+        return 422, {"error": problem}
+    if name:
+        return ask_memories(kevin.change_memory, person, name, content)
+    return ask_memories(kevin.write_memory, person, content)
+
+
 def memory_named_in(path):
     """The name in /api/memories/<name>, or "" for another path."""
     if not path.startswith(MEMORIES + "/"):
@@ -241,7 +263,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         if not person:
             return self._send(401, {"error": "sign in again"})
         memory_name = memory_named_in(self.path)
-        if self.path not in ("/api/items", "/api/switches") and not memory_name:
+        if self.path not in ("/api/items", "/api/switches", MEMORIES) and not memory_name:
             return self._send(404, {"error": "not found"})
         form = self._form()
         if form is None:
@@ -250,7 +272,21 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._send(*take_item(person, form))
         if memory_name:
             return self._send(*answer_memory(person, memory_name, form))
+        if self.path == MEMORIES:
+            return self._send(*write_memory(person, "", form))
         return self._send(*set_switch(person, form))
+
+    def do_PUT(self):
+        person = person_asking(self.headers)
+        if not person:
+            return self._send(401, {"error": "sign in again"})
+        memory_name = memory_named_in(self.path)
+        if not memory_name:
+            return self._send(404, {"error": "not found"})
+        form = self._form()
+        if form is None:
+            return None
+        return self._send(*write_memory(person, memory_name, form))
 
     def do_DELETE(self):
         person = person_asking(self.headers)
