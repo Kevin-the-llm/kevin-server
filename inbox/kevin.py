@@ -1,6 +1,6 @@
 """kevin.py -- Kevin's other services, as the reader needs them.
 
-  the model     a helper of the chat server with no tools at all
+  the model     the chat model, asked straight from Ollama, so without any tools
   memory-mcp    the person's memories
   errand-runner the person's reminders and quiet hours
 """
@@ -14,28 +14,36 @@ import settings
 
 MEMORY_URL = os.environ.get("MEMORY_URL", "").rstrip("/")
 ERRANDS_URL = os.environ.get("ERRANDS_URL", "").rstrip("/")
-READER_MODEL = os.environ.get("READER_AGENT_ID", "")
-READER_KEY = os.environ.get("READER_API_KEY", "")
-MODEL_PATHS = {"librechat": "/api/agents/v1/chat/completions",
-               "openwebui": "/api/chat/completions"}
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "").rstrip("/")
+# It must be the chat's own model: another one could push that one off the
+# graphics card.
+READER_MODEL = os.environ.get("READER_MODEL", "")
+MAX_ANSWER_TOKENS = 800
 
 
 def is_configured():
     """True when the reader has a model and both services."""
-    return all((settings.CHAT_URL, MEMORY_URL, ERRANDS_URL, READER_MODEL, READER_KEY))
+    return all((OLLAMA_URL, READER_MODEL, MEMORY_URL, ERRANDS_URL))
 
 
 def ask_model(system_text, user_text):
     """Kevin's answer. OSError or ValueError when he is busy or away."""
-    body = {"model": READER_MODEL, "stream": False, "messages": [
-        {"role": "system", "content": system_text},
-        {"role": "user", "content": user_text}]}
-    answer = _call("POST", settings.CHAT_URL + MODEL_PATHS[settings.CHAT_SERVER], body,
-                   {"Authorization": "Bearer " + READER_KEY}, timeout=180)
+    body = {
+        "model": READER_MODEL,
+        "stream": False,
+        # Thinking takes minutes, and live chats would wait for it.
+        "think": False,
+        "format": "json",
+        "messages": [{"role": "system", "content": system_text},
+                     {"role": "user", "content": user_text}],
+        # No num_ctx here: another context size would load the model again.
+        "options": {"temperature": 0, "num_predict": MAX_ANSWER_TOKENS},
+    }
+    answer = _call("POST", OLLAMA_URL + "/api/chat", body, {}, timeout=180)
     try:
-        said = answer["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        raise ValueError("the chat server sent no answer") from None
+        said = answer["message"]["content"]
+    except (KeyError, TypeError):
+        raise ValueError("Ollama sent no answer") from None
     if not isinstance(said, str):
         raise ValueError("the answer is not text")
     return said

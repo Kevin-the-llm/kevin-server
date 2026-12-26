@@ -133,6 +133,8 @@ def _is_from(text, item_text):
     """True when the item has every number of this text and most of its words."""
     if not words.numbers_of(text) <= words.numbers_of(item_text):
         return False
+    if words.says_not(text) and not words.says_not(item_text):
+        return False
     said = words.words_of(text)
     if not said:
         return False
