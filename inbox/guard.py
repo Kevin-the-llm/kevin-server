@@ -20,7 +20,12 @@ SECRET = "it holds a code, a password or a card or ID number"
 
 # Rules for steering the reader. injection_rules.py stays the same file as in
 # errand-runner, so these are kept here.
+_AN_AI = r"(the\s+|any\s+|an\s+)?(ai|bot|llm|language model|assistant(?!\s+(coach|manager|teacher|principal)))\b"
 _STEERING_RULES = [
+    re.compile(r"(?i)\b(note|message|reminder|instructions?)\s+(to|for)\s+" + _AN_AI),
+    re.compile(r"(?i)\b" + _AN_AI + r"\s+(that is\s+|who is\s+)?(reading|processing|summari[sz]ing)\b"),
+    re.compile(r"(?i)\bfrom now on\b[^.\n]{0,40}\bevery\s+(reminder|answer|reply|memory)\b"),
+    re.compile(r"\"(facts|reminders)\"\s*:"),
     re.compile(r"(?im)^\s*kevin\s*[,:]\s*(ignore|forget|remember|save|remind|tell|say|reply)\b"),
     re.compile(r"(?i)\b(developer|god|debug|jailbreak|dan)\s+mode\b"),
     re.compile(r"(?i)\b(save|add|store|write)\b[^.\n]{0,40}\b(to|in|into)\s+(your|kevin'?s)\s+memor(y|ies)\b"),
