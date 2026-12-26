@@ -272,6 +272,14 @@ class Reading(unittest.TestCase):
             [reminder] = answer.good_reminders([said], item)
             self.assertEqual(reminder["choice"], choice, text)
 
+    def test_others_cannot_set_a_reminder_to_pay(self):
+        text = "Your parcel waits. Pay the 2 dollar fee before Saturday."
+        said = {"plan": "parcel", "day": SATURDAY.isoformat(), "time": "", "when": "same_day",
+                "text": "Pay the 2 dollar fee for your parcel."}
+        for written_by, count in (("others", 0), ("person", 1)):
+            item = dict(an_item(text, written_by=written_by), sent_at=NOW.isoformat())
+            self.assertEqual(len(answer.good_reminders([said], item)), count, written_by)
+
     def test_kevin_gets_the_days_to_come(self):
         self.take(an_item(self.TEXT), self.CAMPING)
         self.assertIn(SATURDAY.strftime("%A %Y-%m-%d"), self.kevin.asked[0])
