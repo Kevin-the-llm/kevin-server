@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 version="$1"
 push_flag="$2"
 registry="ghcr.io/kevin-the-llm"
-services="errand-runner home-guard image-mcp kiwix-mcp memory-mcp web-guard"
+services="errand-runner home-guard image-mcp inbox kiwix-mcp memory-mcp web-guard"
 
 if [ -z "$version" ]; then
     echo "usage: $0 VERSION [--push]"
