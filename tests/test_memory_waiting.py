@@ -105,6 +105,28 @@ class Waiting(unittest.TestCase):
         self.assertEqual(self.ask(self.server.handle_one_fact, SAM, "DELETE", name="trash")[0], 404)
         self.assertEqual(self.ask(self.server.handle_one_fact, ALEX, "DELETE", name="trash")[0], 200)
 
+    def change(self, name, content, ctx=SAM):
+        return self.ask(self.server.handle_one_fact, ctx, "PUT", {"content": content}, name)[0]
+
+    def test_other_words_become_the_persons_own(self):
+        name = self.add()["name"]
+        self.assertEqual(self.change(name, "Practice is on\nMondays."), 200)
+        fact = self.ask(self.server.handle_facts, SAM)[1][0]
+        self.assertEqual((fact["content"], fact["written_by"], fact["state"]),
+                         ("Practice is on Mondays.", "person", "saved"))
+        self.assertIn("Practice is on Mondays.", self.server.list_memories(ctx=SAM))
+
+    def test_only_who_may_change_it_changes_it(self):
+        name = self.add()["name"]
+        self.assertEqual(self.change(name, "Mine now", ctx=ALEX), 404)
+        self.server.save_memory("Trash is Monday.", name="trash", ctx=ALEX)
+        self.assertEqual(self.change("trash", "Trash is Friday."), 404)
+        self.assertEqual(self.change("trash", "Trash is Friday.", ctx=ALEX), 200)
+        shared = [fact["content"] for fact in self.ask(self.server.handle_facts, SAM)[1]
+                  if fact["shared"]]
+        self.assertEqual(shared, ["Trash is Friday."])
+        self.assertEqual(self.change("trash", "", ctx=ALEX), 400)
+
     def test_a_caller_without_the_secret_or_a_person_is_refused(self):
         for ctx in (Ctx("sam@example.com", secret="guess"), Ctx("sam@example.com", secret=None),
                     Ctx(None), Ctx("not an address")):
@@ -113,7 +135,7 @@ class Waiting(unittest.TestCase):
             self.assertEqual(self.answer("x", True, ctx=ctx), 401)
 
     def test_a_wrong_form_is_refused(self):
-        wrong_changes = ({"content": ""}, {"content": 5}, {"content": "x" * 501},
+        wrong_changes = ({"content": ""}, {"content": 5}, {"content": "x" * 2001},
                          {"source": "Text\nowner: household"}, {"source": None},
                          {"written_by": "nobody"})
         for changes in wrong_changes:

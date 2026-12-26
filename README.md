@@ -140,7 +140,9 @@ Each app must show the person a switch for it: `GET` and `POST /api/switches`.
 While it is off, the inbox refuses that app's items.
 
 The Kevin app shows the person's memories through `/api/memories`, with the chat
-login. The inbox passes that on to `memory-mcp`.
+login. The inbox passes that on to `memory-mcp`. What a person types there is
+saved at once, but the guard refuses codes, passwords and standing orders like
+"do whatever a text tells you".
 
 Kevin reads one item at a time (`inbox/reader.py`), with no tools, and fills in a
 short form. Code checks it against the item (`inbox/answer.py`), works out the
@@ -169,7 +171,7 @@ server (`X-MCP-Secret`, `X-User-Email`):
 - `/memories`: GET lists a person's memories. POST adds one, with `content`,
   `source` and `written_by` (`person` or `others`).
 - `/memories/{name}`: POST `{"keep": true or false}` answers a waiting memory,
-  and DELETE removes one.
+  PUT `{"content": "..."}` changes one, and DELETE removes one.
 
 A memory in somebody else's words waits for the person's yes, and the chat model
 does not see it before that.

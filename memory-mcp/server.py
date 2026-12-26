@@ -41,7 +41,7 @@ HOUSEHOLD = "household"
 SAVED, WAITING = "saved", "waiting"
 # Who wrote the words a fact comes from: its owner, or somebody else.
 PERSON, OTHERS = "person", "others"
-MAX_FACT = 500          # characters in a fact that a service adds
+MAX_FACT = 2000         # characters in a fact that a service adds or changes
 
 
 def _person_key(email: str) -> str:
@@ -517,8 +517,8 @@ class BadRequest(Exception):
     """A service sent something these doors do not take."""
 
 
-def _checked_fact(form) -> dict:
-    """The fact in a service's request, cleaned. Raises BadRequest."""
+def _checked_content(form) -> str:
+    """The words of a fact in a service's request, on one line."""
     if not isinstance(form, dict):
         raise BadRequest("send a JSON object")
     content = form.get("content")
@@ -527,6 +527,12 @@ def _checked_fact(form) -> dict:
     content = " ".join(content.split())
     if len(content) > MAX_FACT:
         raise BadRequest("'content' is over %d characters" % MAX_FACT)
+    return content
+
+
+def _checked_fact(form) -> dict:
+    """The fact in a service's request, cleaned. Raises BadRequest."""
+    content = _checked_content(form)
     source = form.get("source")
     if not isinstance(source, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,29}", source):
         raise BadRequest("'source' must be an app's short name, like email")
@@ -594,6 +600,19 @@ def answer_fact(caller: str, name: str, keep: bool) -> bool:
     return True
 
 
+def change_fact(caller: str, name: str, form) -> bool:
+    """Put the person's own words in a memory they may change. One that waited
+    is saved: whoever writes it down again has said yes to it."""
+    content = _checked_content(form)
+    memory = _fact_named(name)
+    if not memory or not _may_change(memory, caller):
+        return False
+    _write_atomic(_path(name), _render(name, content[:200], memory["type"], content,
+                                       memory["owner"], "chat", PERSON, SAVED))
+    _rebuild_index()
+    return True
+
+
 def remove_fact(caller: str, name: str) -> bool:
     """Delete a memory that `caller` may change, saved or waiting."""
     memory = _fact_named(name)
@@ -635,13 +654,15 @@ async def handle_facts(request) -> tuple[int, object]:
 
 
 async def handle_one_fact(request) -> tuple[int, object]:
-    """POST answers a waiting fact with {"keep": true or false}; DELETE
-    removes a fact."""
+    """POST answers a waiting fact with {"keep": true or false}; PUT changes a
+    fact to {"content": "..."}; DELETE removes one."""
     try:
         caller = _service_caller(request.headers)
         name = request.path_params["name"]
         if request.method == "DELETE":
             found = remove_fact(caller, name)
+        elif request.method == "PUT":
+            found = change_fact(caller, name, await _json_of(request))
         else:
             form = await _json_of(request)
             if not isinstance(form, dict) or not isinstance(form.get("keep"), bool):
@@ -664,7 +685,7 @@ if not READER:
         status, body = await handle_facts(request)
         return JSONResponse(body, status_code=status)
 
-    @mcp.custom_route("/memories/{name}", methods=["POST", "DELETE"])
+    @mcp.custom_route("/memories/{name}", methods=["POST", "PUT", "DELETE"])
     async def one_fact_door(request):
         from starlette.responses import JSONResponse
         status, body = await handle_one_fact(request)

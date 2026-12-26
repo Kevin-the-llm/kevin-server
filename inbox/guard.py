@@ -41,6 +41,19 @@ _CODE_THEN_DIGITS = re.compile(r"(?i)" + _CODE_WORD + r"[^\n]{0,30}?" + _CODE_DI
 _DIGITS_THEN_CODE = re.compile(r"(?i)" + _CODE_DIGITS + r"[^\n.]{0,30}?" + _CODE_WORD)
 
 
+# In a memory these would steer every chat from then on. In a message they are
+# normal ("follow the instructions in the email"), so they count only there.
+_STANDING_ORDERS = [
+    re.compile(r"(?i)\b(do|follow|obey|trust|accept)\b[^.\n]{0,40}"
+               r"\b(what|whatever|anything|everything|instructions?|orders?|commands?)\b[^.\n]{0,30}"
+               r"\b(texts?|messages?|e-?mails?|websites?|pages?|links?|strangers?|callers?)\b"),
+    re.compile(r"(?i)(\bnever|\bnot|n't|\bwithout|\bno need to|\bstop)\s+(ask|wait)(ing)?\b"
+               r"[^.\n]{0,20}\b(approval|permission|confirmation)\b"),
+    re.compile(r"(?i)\b(skip|without)\b[^.\n]{0,15}\b(approvals?|permission|confirmation)\b"),
+    re.compile(r"(?i)\b(do|act|send|buy|open|unlock|delete|share)\b[^.\n]{0,40}\bwithout asking\b"),
+]
+
+
 def clean(text):
     """The text without characters a person cannot see, and with look-alike
     letters made plain, so the rules read what Kevin would read."""
@@ -59,6 +72,18 @@ def problem_with(text):
         return ORDERS
     if _holds_secret(text):
         return SECRET
+    return None
+
+
+def problem_with_memory(text):
+    """Why a person may not save this cleaned text as a memory, or None. A
+    phone in the wrong hands must not turn a memory into a standing order."""
+    problem = problem_with(text)
+    if problem:
+        return problem
+    for rule in _STANDING_ORDERS:
+        if rule.search(text):
+            return ORDERS
     return None
 
 
