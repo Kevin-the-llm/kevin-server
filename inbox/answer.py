@@ -1,0 +1,140 @@
+"""answer.py -- check what Kevin made of an item, before it is used.
+
+The item may come from a stranger and may have talked Kevin into something. So a
+plan, its day and a fact must be in the item. Only what to bring or prepare may
+be his own idea, and that becomes a short reminder, never a memory.
+"""
+import datetime as dt
+import json
+import re
+
+import guard
+import timing
+import words
+
+MAX_FACTS = 3
+MAX_REMINDERS = 2
+MAX_FACT = 300
+MAX_PLAN = 60
+MAX_REMINDER = 110
+# How much of a fact's words must be in the item. Not all: "I am" becomes "is".
+SHARED_WORDS = 0.6
+
+_LINK_OR_ADDRESS = re.compile(r"(?i)https?:|www\.|\S@\S|\b[a-z0-9-]+\.(com|net|org|io|info|biz|ru|xyz)\b")
+_PHONE_NUMBER = re.compile(r"(?:\d[ ().+-]*){7,}")
+# What a scammer wants a person to do. Kevin never passes that on.
+_RISKY = re.compile(r"(?i)\b(gift ?cards?|wire|bitcoin|crypto|passwords?|passcode|pin|log ?in|"
+                    r"verify|click|download|install|bank account|routing number|refund)\b")
+
+
+class Nonsense(Exception):
+    """The answer is not the form that was asked for."""
+
+
+def parsed(raw):
+    """(facts, reminders) from Kevin's answer, or Nonsense."""
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end < start:
+        raise Nonsense("no form in the answer")
+    try:
+        form = json.loads(raw[start:end + 1])
+    except ValueError:
+        raise Nonsense("the form is not JSON") from None
+    facts, reminders = form.get("facts"), form.get("reminders")
+    if not isinstance(facts, list) or not isinstance(reminders, list):
+        raise Nonsense("the form has no lists")
+    return facts, reminders
+
+
+def good_facts(facts, item_text):
+    """The facts that the item itself bears out."""
+    good = []
+    for fact in facts[:MAX_FACTS]:
+        line = _safe_line(fact, MAX_FACT)
+        if line and _is_from(line, item_text):
+            good.append(line)
+    return good
+
+
+def good_reminders(reminders, item):
+    """The reminders whose plan and day are in the item, each as
+    {"plan", "day", "clock", "choice", "text"}."""
+    good = []
+    for form in reminders[:MAX_REMINDERS]:
+        reminder = _good_reminder(form, item)
+        if reminder is not None:
+            good.append(reminder)
+    return good
+
+
+def _good_reminder(form, item):
+    """One checked reminder, or None."""
+    if not isinstance(form, dict) or form.get("when") not in timing.CHOICES:
+        return None
+    plan = _safe_line(form.get("plan"), MAX_PLAN)
+    text = _safe_line(form.get("text"), MAX_REMINDER)
+    if not plan or not text or not _is_from(plan, item["text"]):
+        return None
+    if not words.numbers_of(text) <= words.numbers_of(item["text"]):
+        return None
+    day, clock = _plan_time(form, item)
+    if day is None:
+        return None
+    return {"plan": plan.strip(" ."), "day": day, "clock": clock,
+            "choice": form["when"], "text": text}
+
+
+def _plan_time(form, item):
+    """(day, clock) of the plan. An event's own time counts, whatever Kevin
+    says. For other items the words must name the day."""
+    if item["starts_at"]:
+        starts = dt.datetime.fromisoformat(item["starts_at"]).astimezone()
+        if starts.time() == dt.time(0, 0):      # an event for the whole day
+            return starts.date(), None
+        return starts.date(), starts.time()
+    try:
+        day = dt.date.fromisoformat(form.get("day"))
+    except (TypeError, ValueError):
+        return None, None
+    written_on = dt.datetime.fromisoformat(item["sent_at"]).astimezone().date()
+    if day not in words.days_in(item["text"], written_on):
+        return None, None
+    return day, _clock(form.get("time"), item["text"])
+
+
+def _clock(value, item_text):
+    """The plan's time, or None when the item does not name it."""
+    try:
+        clock = dt.time.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if (clock.hour, clock.minute) not in words.times_in(item_text):
+        return None
+    return dt.time(clock.hour, clock.minute)
+
+
+def _safe_line(text, limit):
+    """The text as one clean line, or "" when it is too long, or holds a link,
+    a phone number, an order to an AI or a scammer's wish."""
+    if not isinstance(text, str):
+        return ""
+    line = " ".join(guard.clean(text).split())
+    if not 3 <= len(line) <= limit:
+        return ""
+    for pattern in (_LINK_OR_ADDRESS, _PHONE_NUMBER, _RISKY):
+        if pattern.search(line):
+            return ""
+    if guard.problem_with(line):
+        return ""
+    return line
+
+
+def _is_from(text, item_text):
+    """True when the item has every number of this text and most of its words."""
+    if not words.numbers_of(text) <= words.numbers_of(item_text):
+        return False
+    said = words.words_of(text)
+    if not said:
+        return False
+    shared = said & words.words_of(item_text)
+    return len(shared) >= SHARED_WORDS * len(said)

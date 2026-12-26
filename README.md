@@ -17,6 +17,7 @@ building the services themselves.
 | `errand-runner` | Errands ("tell me when..."), daily nudges, Home Assistant to-dos and calendar, quick house commands, weather, music, maps, the app finder, timers and alarms, speech in and out | 9500 (MCP), 9501 (app API) |
 | `home-guard` | Passes Home Assistant's own MCP tools to the chat, with the to-do tools kept for owners | 9810 |
 | `image-mcp` | Pictures, picture edits and short videos with ComfyUI | 9300 |
+| `inbox` | The one door for what Kevin reads on his own: texts, email, events and chats | 9650 |
 | `memory-mcp` | Facts the household asks Kevin to remember | 9400 |
 | `kiwix-mcp` | Wikipedia answers from an offline Kiwix copy | 9600 |
 | `web-guard` | Passes a web search tool to the chat, and opens only pages that a search found or the person linked | 9210 |
@@ -128,6 +129,32 @@ nudges. An add-on that fails to load stops the start.
 | `PICTURES_URL` | The service that hands over the picture a person sent in the chat, for edits |
 | `VIDEO_PUBLIC_URL` | The public address finished videos are served from |
 
+### inbox
+
+Every app sends its new, changed and deleted items to `POST /api/items`, with the
+person's chat login or with the two headers Kevin's services use
+(`X-MCP-Secret`, `X-User-Email`). The guard (`inbox/guard.py`) holds back text
+that gives orders to an AI, and codes, passwords, card and ID numbers.
+
+Each app must show the person a switch for it: `GET` and `POST /api/switches`.
+While it is off, the inbox refuses that app's items.
+
+Kevin reads one item at a time (`inbox/reader.py`), with no tools, and fills in a
+short form. Code checks it against the item (`inbox/answer.py`), works out the
+time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to
+`errand-runner`. Without all of the reader's settings, items only wait.
+
+| Variable | Meaning |
+| --- | --- |
+| `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
+| `CHAT_URL`, `CHAT_SERVER` | The chat server that checks a login, and its kind: `librechat` (default) or `openwebui` |
+| `READER_AGENT_ID`, `READER_API_KEY` | The reader: a LibreChat agent or an Open WebUI model with no tools, and its key |
+| `MEMORY_URL`, `ERRANDS_URL` | The addresses of `memory-mcp` (port 9400) and of `errand-runner`'s app API (port 9501) |
+| `TZ` | The house's time zone, for the times of reminders |
+| `INBOX_DB` | The database file. Default `/data/inbox.db` |
+| `INBOX_SOURCES` | The apps that may send. Default `chat,text,email,calendar` |
+| `INBOX_SHARED_LOGINS` | Optional: email addresses of logins that several people use. The inbox keeps nothing for them |
+
 ### memory-mcp
 
 Kevin's other services use two doors here, with the same two headers as the chat
@@ -191,7 +218,7 @@ their settings when they start.
 
 ## Images and releases
 
-`scripts/build-images.sh VERSION` builds all five images. To release, change
+`scripts/build-images.sh VERSION` builds every image. To release, change
 the number in `VERSION` in a pull request. When it reaches main, the release
 workflow tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>` and
 creates the GitHub release `v<version>`. Deployments pin a version. No

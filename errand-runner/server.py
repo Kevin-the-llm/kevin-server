@@ -504,6 +504,14 @@ class Api(http.server.BaseHTTPRequestHandler):
             self._send(401, {"error": "sign in again"})
         return who
 
+    def _service(self, method, path, body=None):
+        """The doors for Kevin's other services: the shared secret, and the
+        person's email in a header."""
+        who, no = person(self)
+        if no:
+            return self._send(401, {"error": no})
+        return self._send(*reminders.for_service(method, path, who, body))
+
     def _set_quiet(self, who, body):
         """POST /api/quiet: this person's own quiet hours, or back to the
         household's with {"reset": true}."""
@@ -682,6 +690,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             return self.wfile.write(raw)
+        if path.startswith("/api/service/"):
+            return self._service("GET", path)
         # Before the app's own doors, so an add-on may answer one of them in
         # its own way. The add-on decides who may call it.
         if addons.api_get(self, path):
@@ -732,6 +742,16 @@ class Api(http.server.BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
+        if self.path.startswith("/api/service/"):
+            return self._service("DELETE", self.path)
+        reminder = re.fullmatch(r"/api/reminders/(e[0-9a-f]{10})", self.path)
+        if reminder:
+            account = self._account()
+            if not account:
+                return None
+            if reminders.cancel(account, reminder.group(1), "undone in the app"):
+                return self._send(200, {"ok": True})
+            return self._send(404, {"error": "not found"})
         who = self._who()
         if not who:
             return None
@@ -750,6 +770,12 @@ class Api(http.server.BaseHTTPRequestHandler):
             n = max(0, int(self.headers.get("Content-Length") or 0))
         except ValueError:
             n = 0
+        if self.path.startswith("/api/service/"):
+            try:
+                body = json.loads(self.rfile.read(min(n, 4096)))
+            except ValueError:
+                body = None
+            return self._service("POST", self.path, body)
         if addons.api_post(self, self.path.split("?")[0].rstrip("/"), n):
             return None
         if self._voice(self.path.split("?")[0].rstrip("/"), n):

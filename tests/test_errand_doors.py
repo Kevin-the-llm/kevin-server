@@ -275,8 +275,62 @@ class Routes(unittest.TestCase):
         self.assertEqual(status, 200)
         got = json.loads(raw)
         self.assertEqual([r["text"] for r in got], ["just rung", "first", "second"])
-        self.assertEqual(sorted(got[0]), ["at", "id", "text"])
+        self.assertEqual(sorted(got[0]), ["at", "id", "source", "text"])
         self.assertEqual(self.call("GET", "/api/reminders", "nobody")[0], 401)
+
+    def service(self, method, path, form=None, person="guest@x", secret="s3cret"):
+        """A call as Kevin's inbox makes it -> (status, answer)."""
+        import http.client
+        real_secret = server.TRUSTED_SECRET
+        server.TRUSTED_SECRET = "s3cret"
+        try:
+            connection = http.client.HTTPConnection(self.base[7:], timeout=5)
+            connection.request(method, path, json.dumps(form),
+                               {"X-MCP-Secret": secret, "X-User-Email": person})
+            response = connection.getresponse()
+            answer = json.loads(response.read())
+            connection.close()
+        finally:
+            server.TRUSTED_SECRET = real_secret
+        return response.status, answer
+
+    def test_the_inbox_sets_and_takes_back_reminders(self):
+        import datetime as dt
+        at = (dt.datetime.now().astimezone() + dt.timedelta(days=200)).isoformat()
+        form = {"at": at, "text": "Do you have your tent?", "source": "email"}
+        status, answer = self.service("POST", "/api/service/reminders", form)
+        self.assertEqual(status, 200)
+        reminder = server.store.get(answer["id"])
+        self.assertEqual((reminder["owner"], reminder["params"]["source"]), ("guest@x", "email"))
+        self.assertEqual(server.store.count_live("guest@x"), 0)     # not one they asked for
+        self.assertEqual(server.store.count_live("guest@x", by_kevin=True), 1)
+
+        path = "/api/service/reminders/" + answer["id"]
+        self.assertEqual(self.service("DELETE", path, person="other@x")[0], 404)
+        self.assertEqual(self.service("DELETE", path)[0], 200)
+        self.assertEqual(self.service("DELETE", path)[0], 404)
+        self.assertEqual(self.service("GET", "/api/service/quiet"), (200, {"from": 22, "to": 7}))
+
+    def test_the_service_doors_need_the_secret_and_a_right_form(self):
+        for method, path in (("GET", "/api/service/quiet"), ("POST", "/api/service/reminders"),
+                             ("DELETE", "/api/service/reminders/e0123456789")):
+            self.assertEqual(self.service(method, path, {}, secret="guess")[0], 401)
+            self.assertEqual(self.service(method, path, {}, person="")[0], 401)
+            self.assertEqual(self.call(method, path, "t-owner")[0], 401)
+        for form in (None, [], {}, {"source": "email"}, {"source": "Email!", "text": "x"},
+                     {"source": "email", "text": "x", "at": "2020-01-01T10:00"}):
+            self.assertEqual(self.service("POST", "/api/service/reminders", form)[0], 400, form)
+
+    def test_a_person_takes_back_only_their_own_reminder(self):
+        at = "2099-01-01T10:00+00:00"
+        errand = {"kind": "remind", "params": {"at": at, "text": "x", "source": "email"},
+                  "every": 0, "until": at, "note": ""}
+        own = server.store.add("guest", errand)
+        other = server.store.add("owner.one@x", errand)
+        self.assertEqual(self.call("DELETE", "/api/reminders/" + other, "t-guest")[0], 404)
+        self.assertEqual(self.call("DELETE", "/api/reminders/" + own, "t-guest")[0], 200)
+        self.assertEqual(server.store.get(own)["state"], server.store.CANCELLED)
+        self.assertEqual(self.call("DELETE", "/api/reminders/" + own, "nobody")[0], 401)
 
     def test_wrong_quiet_hours_are_refused(self):
         for body in (b'{"from": 24, "to": 7}', b'{"from": -1, "to": 7}', b'{"from": "22", "to": 7}',

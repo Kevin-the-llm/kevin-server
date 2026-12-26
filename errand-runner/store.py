@@ -145,8 +145,14 @@ def of(owner, states=(LIVE, WAITING)):
         return [_errand(r) for r in c.execute(q, (owner,) + tuple(states))]
 
 
-def count_live(owner):
-    return len(of(owner))
+def count_live(owner, by_kevin=False):
+    """How many errands run that the person asked for, or with `by_kevin`,
+    that Kevin set from what he read."""
+    count = 0
+    for errand in of(owner):
+        if ("source" in errand["params"]) == by_kevin:
+            count += 1
+    return count
 
 
 def set_state(eid, state):
