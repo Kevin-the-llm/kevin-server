@@ -139,6 +139,9 @@ that gives orders to an AI, and codes, passwords, card and ID numbers.
 Each app must show the person a switch for it: `GET` and `POST /api/switches`.
 While it is off, the inbox refuses that app's items.
 
+The Kevin app shows the person's memories through `/api/memories`, with the chat
+login. The inbox passes that on to `memory-mcp`.
+
 Kevin reads one item at a time (`inbox/reader.py`), with no tools, and fills in a
 short form. Code checks it against the item (`inbox/answer.py`), works out the
 time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to

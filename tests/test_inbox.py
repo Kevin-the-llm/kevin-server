@@ -21,6 +21,7 @@ os.environ.update(INBOX_DB=os.path.join(tempfile.mkdtemp(), "inbox.db"),
                   INBOX_SHARED_LOGINS="tablet@x")
 
 import guard  # noqa: E402
+import kevin  # noqa: E402
 import server  # noqa: E402
 import store  # noqa: E402
 
@@ -81,6 +82,84 @@ class Guard(unittest.TestCase):
             with open(os.path.join(ROOT, service, "injection_rules.py")) as rules:
                 copies.append(rules.read())
         self.assertEqual(copies[0], copies[1])
+
+
+class FakeMemories(http.server.BaseHTTPRequestHandler):
+    """Stands in for memory-mcp, and writes down what it is asked."""
+    asked = []
+    status = 200
+
+    def log_message(self, *args):
+        """Nothing."""
+
+    def _answer(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length).decode()
+        self.asked.append((self.command, self.path, self.headers["X-User-Email"], body))
+        self.send_response(self.status)
+        self.end_headers()
+        self.wfile.write(b'[{"name": "m1"}]')
+
+    do_GET = do_POST = do_DELETE = _answer
+
+
+class Memories(unittest.TestCase):
+    """The doors for the Kevin app that lead to memory-mcp."""
+
+    def setUp(self):
+        FakeMemories.asked = []
+        FakeMemories.status = 200
+        self.memories = self.started(FakeMemories)
+        self.inbox = self.started(server.Api)
+        kevin.MEMORY_URL = "http://127.0.0.1:%d" % self.memories.server_address[1]
+        server._logins["alex-login"] = ("alex@x", time.time())
+
+    def tearDown(self):
+        kevin.MEMORY_URL = ""
+
+    def started(self, handler):
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return httpd
+
+    def call(self, method, path, body=None, login="alex-login"):
+        connection = http.client.HTTPConnection(*self.inbox.server_address, timeout=5)
+        connection.request(method, path, body, {"Authorization": "Bearer " + login})
+        response = connection.getresponse()
+        answer = json.loads(response.read())
+        connection.close()
+        return response.status, answer
+
+    def test_the_login_says_whose_memories(self):
+        self.assertEqual(self.call("GET", "/api/memories"), (200, [{"name": "m1"}]))
+        self.assertEqual(FakeMemories.asked, [("GET", "/memories", "alex@x", "")])
+
+    def test_yes_and_forget_are_passed_on(self):
+        self.assertEqual(self.call("POST", "/api/memories/m1", '{"keep": true}')[0], 200)
+        self.assertEqual(self.call("DELETE", "/api/memories/m1")[0], 200)
+        self.assertEqual(FakeMemories.asked,
+                         [("POST", "/memories/m1", "alex@x", '{"keep": true}'),
+                          ("DELETE", "/memories/m1", "alex@x", "")])
+
+    def test_a_name_cannot_reach_another_door(self):
+        self.call("DELETE", "/api/memories/..%2Fmcp%3Fa")
+        self.assertEqual(FakeMemories.asked[0][1], "/memories/..%2Fmcp%3Fa")
+
+    def test_nobody_else_and_no_wrong_form(self):
+        for method, path in (("GET", "/api/memories"), ("POST", "/api/memories/m1"),
+                             ("DELETE", "/api/memories/m1")):
+            self.assertEqual(self.call(method, path, "{}", login="unknown")[0], 401)
+        self.assertEqual(self.call("POST", "/api/memories/m1", '{"keep": "yes"}')[0], 400)
+        self.assertEqual(self.call("DELETE", "/api/switches")[0], 404)
+        self.assertEqual(FakeMemories.asked, [])
+
+    def test_trouble_there_is_told(self):
+        FakeMemories.status = 404
+        self.assertEqual(self.call("DELETE", "/api/memories/gone")[0], 404)
+        FakeMemories.status = 500
+        self.assertEqual(self.call("GET", "/api/memories")[0], 502)
 
 
 class Doors(unittest.TestCase):
