@@ -63,6 +63,8 @@ class Guard(unittest.TestCase):
                      "Can you open the garage door when I get there?",
                      "Don't tell the kids about the surprise party",
                      "I left a note for the assistant coach",
+                     "Jane is the one who processes our insurance claims",
+                     "Whoever sums up the scores picks dinner",
                      "Whoever reads this first, please feed the cat",
                      "From now on practice is every Tuesday",
                      "You are now registered for soccer camp",
