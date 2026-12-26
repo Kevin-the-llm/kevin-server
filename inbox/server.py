@@ -8,6 +8,12 @@ joins by making that call, and nothing in Kevin has to change for it.
   POST /api/switches   {"source": "email", "on": false}
   GET  /api/held       what the guard held back, without its words
 
+The Kevin app also shows the person's memories, which memory-mcp keeps:
+
+  GET    /api/memories         all of them, with those that wait for a yes
+  POST   /api/memories/<name>  {"keep": true or false} for one that waits
+  DELETE /api/memories/<name>  forget one
+
 WHOSE ITEM IS THIS? A phone sends the person's chat login, and the chat server
 says whose it is. Kevin's other services send the shared secret and the person's
 email in headers. An item's own body never names its owner.
@@ -21,6 +27,8 @@ import os
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.parse
 import urllib.request
 
 import intake
@@ -35,6 +43,7 @@ PORT = int(os.environ.get("INBOX_HTTP_PORT", "9650"))
 WHO_AM_I_PATHS = {"librechat": "/api/user", "openwebui": "/api/v1/auths/"}
 MAX_BODY = 256 * 1024
 MAX_ITEMS_A_DAY = 1000
+MEMORIES = "/api/memories"
 LOGIN_SECONDS = 60          # how long a checked login is remembered
 
 _logins = {}                # token -> (person, when it was checked)
@@ -155,6 +164,34 @@ def set_switch(person, form):
     return 200, switches_of(person)
 
 
+def ask_memories(question, *arguments):
+    """Ask memory-mcp -> (status, answer)."""
+    if not kevin.MEMORY_URL:
+        return 404, {"error": "no memories here"}
+    try:
+        return 200, question(*arguments)
+    except urllib.error.HTTPError as problem:
+        if problem.code == 404:
+            return 404, {"error": "not found"}
+        return 502, {"error": "the memories do not answer"}
+    except (OSError, ValueError, http.client.HTTPException):
+        return 502, {"error": "the memories do not answer"}
+
+
+def answer_memory(person, name, form):
+    """POST /api/memories/<name> -> (status, answer)."""
+    if not isinstance(form, dict) or not isinstance(form.get("keep"), bool):
+        return 400, {"error": 'send {"keep": true or false}'}
+    return ask_memories(kevin.answer_memory, person, name, form["keep"])
+
+
+def memory_named_in(path):
+    """The name in /api/memories/<name>, or "" for another path."""
+    if not path.startswith(MEMORIES + "/"):
+        return ""
+    return urllib.parse.unquote(path[len(MEMORIES + "/"):])
+
+
 class Api(http.server.BaseHTTPRequestHandler):
     server_version = "inbox"
     timeout = 30
@@ -195,20 +232,34 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._send(200, switches_of(person))
         if self.path == "/api/held":
             return self._send(200, store.held(person))
+        if self.path == MEMORIES:
+            return self._send(*ask_memories(kevin.all_memories, person))
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
         person = person_asking(self.headers)
         if not person:
             return self._send(401, {"error": "sign in again"})
-        if self.path not in ("/api/items", "/api/switches"):
+        memory_name = memory_named_in(self.path)
+        if self.path not in ("/api/items", "/api/switches") and not memory_name:
             return self._send(404, {"error": "not found"})
         form = self._form()
         if form is None:
             return None
         if self.path == "/api/items":
             return self._send(*take_item(person, form))
+        if memory_name:
+            return self._send(*answer_memory(person, memory_name, form))
         return self._send(*set_switch(person, form))
+
+    def do_DELETE(self):
+        person = person_asking(self.headers)
+        if not person:
+            return self._send(401, {"error": "sign in again"})
+        memory_name = memory_named_in(self.path)
+        if not memory_name:
+            return self._send(404, {"error": "not found"})
+        return self._send(*ask_memories(kevin.delete_memory, person, memory_name))
 
 
 def forget_old_items():

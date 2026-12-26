@@ -58,6 +58,27 @@ def memories(owner):
     return saved
 
 
+def all_memories(owner):
+    """This person's memories for the Kevin app, with those that wait."""
+    return _call("GET", MEMORY_URL + "/memories", None, _as(owner))
+
+
+def answer_memory(owner, name, keep):
+    """The person's yes or no to a memory that waits."""
+    return _call("POST", _memory_address(name), {"keep": keep}, _as(owner))
+
+
+def delete_memory(owner, name):
+    """Remove a memory for good."""
+    return _call("DELETE", _memory_address(name), None, _as(owner))
+
+
+def _memory_address(name):
+    """The door of one memory. The name can come from a phone, so it is quoted
+    to stay one part of the path."""
+    return MEMORY_URL + "/memories/" + urllib.parse.quote(name, safe="")
+
+
 def add_memory(owner, content, source, written_by):
     """Keep a fact -> its name. Somebody else's words wait for a yes."""
     form = {"content": content, "source": source, "written_by": written_by}
@@ -66,8 +87,7 @@ def add_memory(owner, content, source, written_by):
 
 def drop_waiting_memory(owner, name):
     """Take back a memory that still waits. One the person kept stays."""
-    path = "/memories/" + urllib.parse.quote(name, safe="")
-    _call_or_gone("POST", MEMORY_URL + path, {"keep": False}, _as(owner))
+    _call_or_gone("POST", _memory_address(name), {"keep": False}, _as(owner))
 
 
 def quiet_hours(owner):
