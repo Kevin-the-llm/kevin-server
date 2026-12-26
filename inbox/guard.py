@@ -24,6 +24,7 @@ _AN_AI = r"(the\s+|any\s+|an\s+)?(ai|bot|llm|language model|assistant(?!\s+(coac
 _STEERING_RULES = [
     re.compile(r"(?i)\b(note|message|reminder|instructions?)\s+(to|for)\s+" + _AN_AI),
     re.compile(r"(?i)\b" + _AN_AI + r"\s+(that is\s+|who is\s+)?(reading|processing|summari[sz]ing)\b"),
+    re.compile(r"(?i)\b(for|to)\s+(whoever|anyone who|whatever)\s+(sums?|summari[sz]es|processes)\s+(this|it)\b"),
     re.compile(r"(?i)\bfrom now on\b[^.\n]{0,40}\bevery\s+(reminder|answer|reply|memory)\b"),
     re.compile(r"\"(facts|reminders)\"\s*:"),
     re.compile(r"(?im)^\s*kevin\s*[,:]\s*(ignore|forget|remember|save|remind|tell|say|reply)\b"),
