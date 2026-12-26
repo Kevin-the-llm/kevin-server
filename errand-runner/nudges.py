@@ -1,30 +1,25 @@
-"""nudges.py -- a short "you may want to know" message, four a day at most.
+"""nudges.py -- a short "you may want to know" message for what is urgent.
 
-When: a planned nudge at each NUDGE_HOURS (6 AM and 5 PM), with up to
-SLOT_ITEMS things in it. Between those, an ad hoc pass every ADHOC_MINUTES
-sends only what is new AND urgent ("soon"): a to-do due tomorrow that was
-something on Kevin's calendar in the next 3 hours. Ad hoc nudges never take
-the room of a planned nudge that is still to come today.
+When: a pass every ADHOC_MINUTES sends only what is new AND soon: a to-do due
+tomorrow, or something on Kevin's calendar in the next 3 hours. The rest of
+the day is in the morning summary (summary.py), and a reminder rings at its
+own time (reminders.py).
 
-Python gathers the facts (the candidates). The model only picks which two
-matter most and says them in a friendly sentence -- and it has NO tools here,
-so nothing it reads can make it act. If the model is busy, away (a picture is
-being made on the same graphics card) or answers nonsense, Python sends its
-own plain wording instead. A nudge is never lost because the model was not
-there.
+Python gathers the facts (the candidates). The model only says them in a
+friendly sentence -- and it has NO tools here, so nothing it reads can make it
+act. If the model is busy, away (a picture is being made on the same graphics
+card) or answers nonsense, Python sends its own plain wording instead. A nudge
+is never lost because the model was not there.
 
 Limits, all enforced here in Python:
-  * at most MAX_PER_DAY nudges per person per day (asked-for reminders and
-    fired errands are not nudges and do not count);
+  * at most MAX_PER_DAY nudges per person per day, the morning summary with
+    them (asked-for reminders and fired errands do not count);
   * a candidate is told once (its key is remembered);
   * a muted word drops every candidate that contains it;
   * quiet hours and dry-run are handled by push.py, like any other message.
 
-Who gets what: the shared sources (the assistant's calendar and to-do list,
-the forecast, household memories) go to every errand owner. A PERSONAL
-memory with a date in the next week goes to its owner and to nobody else: it
-is read as that owner, kept in that owner's own candidate list, and logged
-under that owner, whose phone topic only that owner can read.
+Who gets what: Kevin's calendar goes to every errand owner. An add-on can name
+the owners for each of its things.
 """
 import datetime as dt
 import json
@@ -36,7 +31,6 @@ import addons
 import ha
 import push
 import store
-import worker
 
 # The model is reached through the chat server, never Ollama itself: a
 # LibreChat agent or an Open WebUI model with no tools (see kevin-deploy).
@@ -49,9 +43,11 @@ NUDGE_PATHS = {"librechat": "/api/agents/v1/chat/completions",
 CHAT_SERVER = os.environ.get("CHAT_SERVER", "librechat")
 NUDGE_AGENT = os.environ.get("NUDGE_AGENT_ID", "")
 NUDGE_KEY = os.environ.get("NUDGE_API_KEY", "")
-TIMES = [int(h) for h in os.environ.get("NUDGE_HOURS", "6,17").split(",") if h]
+# No nudge comes before this hour, and a person without quiet hours gets the
+# morning summary then.
+MORNING_HOUR = int(os.environ.get("SUMMARY_HOUR", "6"))
 MAX_PER_DAY = 4
-SLOT_ITEMS = 3          # things in one planned nudge
+MOST_ITEMS = 3          # things in one nudge
 ADHOC_MINUTES = int(os.environ.get("NUDGE_ADHOC_MINUTES", "30"))
 SOON = dt.timedelta(hours=3)
 MONTHS = ("january february march april may june july august september "
@@ -173,94 +169,31 @@ def _ask_model(prompt):
         return json.load(r)["choices"][0]["message"]["content"]
 
 
-def gather(now):
-    """Read the household sources. Each one may fail without stopping the rest."""
-    def safe(fn, default):
-        try:
-            return fn()
-        except Exception:  # noqa: BLE001 -- a source that is down adds nothing
-            return default
-    world = worker.World("household")
-    return (safe(lambda: ha.events(now, now + dt.timedelta(hours=48)), []),
-            safe(world.forecast, []),
-            safe(ha.todos, []),
-            safe(worker.household_facts, []))
-
-
 def for_owner(cands, owner):
     """The candidates this owner may get. One with a "for" set (from an
     add-on) goes only to those owners. The rest go to every owner."""
     return [c for c in cands if "for" not in c or owner in c["for"]]
 
 
-def personal(owner, now, facts=None):
-    """Candidates from this owner's own dated memories. Never shared."""
-    if facts is None:
-        try:
-            facts = worker.personal_facts(owner)
-        except Exception:  # noqa: BLE001 -- memory server down: no personal nudge
-            facts = []
-    return [c for c in candidates(now, [], [], [], facts)]
+def run(owners, now=None, ask=None):
+    """One pass for what is urgent. Returns how many nudges were logged.
 
-
-def _slots_left(now):
-    """Planned nudges still to come today."""
-    return sum(1 for h in TIMES if h > now.hour)
-
-
-def own_forecast(owner):
-    """The forecast at this person's own weather place, or [] if it fails."""
-    try:
-        return worker.World(owner).forecast()
-    except Exception:  # noqa: BLE001 -- a forecast that is down adds nothing
-        return []
-
-
-def weather_for(owner, now, house_weather, forecast_of=own_forecast):
-    """The weather things for this person: the house's, or, when they chose
-    a ZIP code in the app, the ones for their own place."""
-    own = store.place(owner)
-    if own is None:
-        return house_weather
-    # The ZIP in the key: a warning for their place is not "told" because
-    # the house had one with the same day and name.
-    mine = candidates(now, [], forecast_of(owner), [], [])
-    for c in mine:
-        c["key"] = "%s|%s" % (own["zip"], c["key"])
-    return mine
-
-
-def run(owners, now=None, ask=None, personal_of=personal, adhoc=False,
-        forecast_of=own_forecast):
-    """One nudge pass for every owner. Returns how many nudges were logged.
-
-    One nudge = one message, with up to SLOT_ITEMS things in it. An ad hoc
-    pass (adhoc=True) only sends "soon" things, and keeps room for the
-    planned nudges still to come today."""
+    One nudge = one message, with up to MOST_ITEMS things in it."""
     now = now or store.now()
-    events, forecast, todos, facts = gather(now)
-    # The weather is kept apart: a person with their own place gets theirs.
-    shared = candidates(now, events, [], todos, facts)
+    shared = candidates(now, events_soon(now), [], [], [])
     shared += addons.nudge_candidates(now, ask)
-    house_weather = candidates(now, [], forecast, [], [])
+    urgent = [c for c in shared if c.get("soon")]
+    urgent.sort(key=lambda c: c["rank"])
     sent = 0
     for owner in sorted(owners):
         # Not during this person's own quiet hours: a nudge made now would
         # wait and arrive stale ("Tomorrow: ..." the next morning).
         if push.quiet_for(owner, now.hour):
             continue
-        room = MAX_PER_DAY - store.count_today(owner, "nudge", now)
-        if adhoc:
-            room -= _slots_left(now)
-        if room <= 0:
+        if store.count_today(owner, "nudge", now) >= MAX_PER_DAY:
             continue
-        cands = sorted(for_owner(shared, owner)
-                       + weather_for(owner, now, house_weather, forecast_of)
-                       + personal_of(owner, now),
-                       key=lambda c: c["rank"])
-        if adhoc:
-            cands = [c for c in cands if c.get("soon")]
-        picked = choose(cands, store.told(owner), store.mutes(owner), SLOT_ITEMS)
+        picked = choose(for_owner(urgent, owner), store.told(owner),
+                        store.mutes(owner), MOST_ITEMS)
         if not picked:
             continue
         # Stamped with the pass's own time: the day's limit is counted
@@ -272,45 +205,20 @@ def run(owners, now=None, ask=None, personal_of=personal, adhoc=False,
     return sent
 
 
-def due(now, last):
-    """True when a nudge hour has started and `last` (ISO or None) is before it."""
-    for h in TIMES:
-        slot = now.replace(hour=h, minute=0, second=0, microsecond=0)
-        if now >= slot and (last is None or
-                            dt.datetime.fromisoformat(last) < slot):
-            return True
-    return False
+def events_soon(now):
+    """What is on Kevin's calendar in the next hours, or [] when it is down."""
+    try:
+        return ha.events(now, now + SOON)
+    except Exception:  # noqa: BLE001 -- a source that is down adds nothing
+        return []
 
 
-def planned_ready(now, owners):
-    """The owners whose planned nudge is due now: a nudge hour has passed
-    since their own last planned pass, and they are not in their quiet hours.
-    So a person whose quiet hours end at 07:00 gets the 06:00 nudge at 07:00."""
-    ready = []
-    for owner in sorted(owners):
-        last = store.last_of("nudge-planned", owner)
-        if due(now, last) and not push.quiet_for(owner, now.hour):
-            ready.append(owner)
-    return ready
-
-
-def mark_planned(owners, now):
-    """Remember that these owners had their planned pass now. A system row:
-    a person's own activity never shows it."""
-    for owner in owners:
-        store.log("system", "nudge-planned", owner, t=now)
-
-
-def adhoc_due(now, last, owners=None):
-    """True when an ad hoc pass may run: after the first planned hour, while
-    someone is outside their quiet hours (the household's when `owners` is
-    not given), and ADHOC_MINUTES after the last one."""
-    if not TIMES or now.hour < min(TIMES):
+def due(now, last, owners):
+    """True when a pass may run: it is not night, someone is outside their
+    quiet hours, and the last pass was ADHOC_MINUTES ago."""
+    if now.hour < MORNING_HOUR:
         return False
-    if owners is None:
-        if push.quiet(now.hour):
-            return False
-    elif all(push.quiet_for(owner, now.hour) for owner in owners):
+    if all(push.quiet_for(owner, now.hour) for owner in owners):
         return False
     return last is None or (now - dt.datetime.fromisoformat(last)
                             >= dt.timedelta(minutes=ADHOC_MINUTES))

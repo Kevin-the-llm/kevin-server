@@ -304,20 +304,14 @@ def loop():
         try:
             for e in store.due():
                 run_one(e)
-            import nudges                      # late: it imports this module
+            import nudges                      # late: they import this module
+            import summary
             now = store.now()
-            ready = nudges.planned_ready(now, OWNERS) if OWNERS else []
-            if ready:
-                # Each person's planned pass, also late when their own quiet
-                # hours held it back.
-                sent = nudges.run(ready, now)
-                nudges.mark_planned(ready, now)
-                store.log("system", "nudge-pass", "%d nudges" % sent)
-            elif OWNERS and nudges.adhoc_due(store.now(),
-                                             store.last_of("nudge-adhoc"),
-                                             OWNERS):
+            # The summary first: what it says is not nudged again.
+            summary.run(OWNERS, now)
+            if OWNERS and nudges.due(now, store.last_of("nudge-adhoc"), OWNERS):
                 store.log("system", "nudge-adhoc", "%d nudges"
-                          % nudges.run(OWNERS, adhoc=True))
+                          % nudges.run(OWNERS, now))
             push.deliver()
             if time.time() - last_beat > 300:
                 store.log("system", "worker-beat")
