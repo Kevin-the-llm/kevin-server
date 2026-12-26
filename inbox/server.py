@@ -5,7 +5,7 @@ joins by making that call, and nothing in Kevin has to change for it.
 
   POST /api/items      one new, changed or deleted item (item.py)
   GET  /api/switches   is Kevin's memory on, for each app
-  POST /api/switches   {"source": "email", "on": false}
+  POST /api/switches   {"source": "email", "on": true}
   GET  /api/held       what the guard held back, without its words
 
   POST /api/not-useful/<reminder id>  take one of Kevin's own reminders back,
@@ -147,15 +147,14 @@ def take_item(person, form):
 
 
 def switches_of(person):
-    """GET /api/switches -> {"email": true, ...}. Asking also starts each app,
-    so Kevin reads what comes from now on."""
-    now = dt.datetime.now(dt.timezone.utc)
+    """GET /api/switches -> {"email": false, ...}. Each is off until the person
+    turns it on."""
     answer = {}
     for source in sorted(SOURCES):
         if person in SHARED_LOGINS:
             answer[source] = False
         else:
-            answer[source] = store.switch(person, source, now)[0]
+            answer[source] = store.switch(person, source)[0]
     return answer
 
 

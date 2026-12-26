@@ -137,7 +137,8 @@ person's chat login or with the two headers Kevin's services use
 that gives orders to an AI, and codes, passwords, card and ID numbers.
 
 Each app must show the person a switch for it: `GET` and `POST /api/switches`.
-While it is off, the inbox refuses that app's items.
+It is off until the person turns it on. While it is off, the inbox refuses that
+app's items.
 
 The Kevin app shows the person's memories through `/api/memories`, with the chat
 login. The inbox passes that on to `memory-mcp`. What a person types there is
