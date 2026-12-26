@@ -409,12 +409,17 @@ def save_memory(content: str, type: str = "user",
     if who == HOUSEHOLD and not _may_share(caller):
         return OWNERS_ONLY
     existing = _parse(_path(slug))
-    # The model cannot overwrite someone else's fact, or a shared one the
-    # caller may not change, by reusing its name.
-    if existing and not _may_change(existing, caller):
-        return f"The name '{slug}' is already in use. Choose another name."
+    source, written_by = "chat", PERSON
+    if existing:
+        # The model cannot overwrite someone else's fact, a shared one the
+        # caller may not change, or a waiting one, by reusing its name.
+        if not _mine(existing, caller) or not _may_change(existing, caller):
+            return f"The name '{slug}' is already in use. Choose another name."
+        # Somebody else's words stay marked as theirs.
+        if existing["written_by"] == OTHERS:
+            source, written_by = existing["source"], OTHERS
     _write_atomic(_path(slug), _render(slug, summary, memory_type, content, who,
-                                       source="chat"))
+                                       source, written_by))
     _rebuild_index()
     return f"Saved memory '{slug}' ({memory_type}, owner: {who})."
 

@@ -68,6 +68,17 @@ class Waiting(unittest.TestCase):
         self.server.update_memory(name, content="Practice is on Tuesdays.", ctx=SAM)
         self.assertIn("somebody else's words", self.server.list_memories(ctx=SAM))
 
+    def test_saving_under_its_name_does_not_make_it_the_persons_own_words(self):
+        name = self.add()["name"]
+        self.assertIn("already in use",
+                      self.server.save_memory("Planted.", name=name, owner="me", ctx=SAM))
+        self.assertNotIn("Planted", self.server.list_memories(ctx=SAM))
+        self.answer(name, True)
+        self.server.save_memory("Practice is on Tuesdays.", name=name, owner="me", ctx=SAM)
+        listed = self.server.list_memories(ctx=SAM)
+        self.assertIn("Practice is on Tuesdays.", listed)
+        self.assertIn("from text, somebody else's words", listed)
+
     def test_a_no_deletes_it(self):
         name = self.add()["name"]
         self.assertEqual(self.answer(name, False), 200)
