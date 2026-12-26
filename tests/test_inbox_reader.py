@@ -268,7 +268,8 @@ class Reading(unittest.TestCase):
                              ("Did you book the campsite?", "days_before")):
             said = json.loads(self.CAMPING)["reminders"][0]
             said.update(when="days_before", text=text)
-            [reminder] = answer.good_reminders([said], an_item(self.TEXT))
+            item = dict(an_item(self.TEXT), sent_at=NOW.isoformat())
+            [reminder] = answer.good_reminders([said], item)
             self.assertEqual(reminder["choice"], choice, text)
 
     def test_kevin_gets_the_days_to_come(self):
