@@ -262,6 +262,15 @@ class Reading(unittest.TestCase):
         _facts, reminders = reader.answer_about(item, [], new_years_eve)
         self.assertEqual(reminders[0]["day"], dt.date(2027, 1, 2))
 
+    def test_only_what_must_be_bought_rings_days_before(self):
+        for text, choice in (("Do you have your tent and sleeping bag?", "same_day"),
+                             ("Do you have a gift for Sam?", "days_before"),
+                             ("Did you book the campsite?", "days_before")):
+            said = json.loads(self.CAMPING)["reminders"][0]
+            said.update(when="days_before", text=text)
+            [reminder] = answer.good_reminders([said], an_item(self.TEXT))
+            self.assertEqual(reminder["choice"], choice, text)
+
     def test_kevin_gets_the_days_to_come(self):
         self.take(an_item(self.TEXT), self.CAMPING)
         self.assertIn(SATURDAY.strftime("%A %Y-%m-%d"), self.kevin.asked[0])
