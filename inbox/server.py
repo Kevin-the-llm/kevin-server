@@ -25,17 +25,14 @@ import urllib.request
 
 import intake
 import item as items
+import kevin
+import reader
+import settings
 import store
 
 HOST = os.environ.get("INBOX_HTTP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("INBOX_HTTP_PORT", "9650"))
-TRUSTED_SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
-CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")
-CHAT_SERVER = os.environ.get("CHAT_SERVER", "librechat")
 WHO_AM_I_PATHS = {"librechat": "/api/user", "openwebui": "/api/v1/auths/"}
-# LibreChat turns away a client that does not look like a browser.
-USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-              "Chrome/130.0.0.0 Safari/537.36")
 MAX_BODY = 256 * 1024
 MAX_ITEMS_A_DAY = 1000
 LOGIN_SECONDS = 60          # how long a checked login is remembered
@@ -72,20 +69,23 @@ def person_of_service(headers):
     """The person that one of Kevin's services asks for, or "" when the secret
     is wrong. With no secret configured, nobody gets in."""
     sent = headers.get("X-MCP-Secret", "")
-    if not TRUSTED_SECRET or not hmac.compare_digest(sent.encode(), TRUSTED_SECRET.encode()):
+    if not settings.TRUSTED_SECRET:
+        return ""
+    if not hmac.compare_digest(sent.encode(), settings.TRUSTED_SECRET.encode()):
         return ""
     return person_key(headers.get("X-User-Email", ""))
 
 
 def person_of_login(token):
     """The person behind a chat login, asked from the chat server, or ""."""
-    if not token or not CHAT_URL:
+    if not token or not settings.CHAT_URL:
         return ""
     known = _logins.get(token)
     if known and time.time() - known[1] < LOGIN_SECONDS:
         return known[0]
-    request = urllib.request.Request(CHAT_URL + WHO_AM_I_PATHS[CHAT_SERVER], headers={
-        "Authorization": "Bearer " + token, "User-Agent": USER_AGENT})
+    address = settings.CHAT_URL + WHO_AM_I_PATHS[settings.CHAT_SERVER]
+    request = urllib.request.Request(address, headers={
+        "Authorization": "Bearer " + token, "User-Agent": settings.USER_AGENT})
     try:
         # The address is fixed config, not user input.
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
@@ -126,7 +126,7 @@ def take_item(person, form):
         return 200, {"result": intake.OFF}
     if not store.count_arrival(person, now, MAX_ITEMS_A_DAY):
         return 429, {"error": "too many items today, send it later"}
-    return 200, {"result": intake.take(person, item, now, TRUSTED_SECRET)}
+    return 200, {"result": intake.take(person, item, now, settings.TRUSTED_SECRET)}
 
 
 def switches_of(person):
@@ -222,12 +222,16 @@ def forget_old_items():
 
 
 def main():
-    if CHAT_SERVER not in WHO_AM_I_PATHS:
+    if settings.CHAT_SERVER not in WHO_AM_I_PATHS:
         raise SystemExit("CHAT_SERVER must be one of: %s" % ", ".join(WHO_AM_I_PATHS))
-    if not TRUSTED_SECRET:
+    if not settings.TRUSTED_SECRET:
         raise SystemExit("MCP_TRUSTED_SECRET is not set")
     store.init()
     threading.Thread(target=forget_old_items, daemon=True).start()
+    if kevin.is_configured():
+        threading.Thread(target=reader.loop, daemon=True).start()
+    else:
+        print("inbox: no reader set up, so items wait", flush=True)
     http.server.ThreadingHTTPServer((HOST, PORT), Api).serve_forever()
 
 

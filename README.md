@@ -137,12 +137,20 @@ person's chat login or with the two headers Kevin's services use
 that gives orders to an AI, and codes, passwords, card and ID numbers.
 
 Each app must show the person a switch for it: `GET` and `POST /api/switches`.
-While it is off, the inbox refuses that app's items. Nothing reads the inbox yet.
+While it is off, the inbox refuses that app's items.
+
+Kevin reads one item at a time (`inbox/reader.py`), with no tools, and fills in a
+short form. Code checks it against the item (`inbox/answer.py`), works out the
+time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to
+`errand-runner`. Without all of the reader's settings, items only wait.
 
 | Variable | Meaning |
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `CHAT_URL`, `CHAT_SERVER` | The chat server that checks a login, and its kind: `librechat` (default) or `openwebui` |
+| `READER_AGENT_ID`, `READER_API_KEY` | The reader: a LibreChat agent or an Open WebUI model with no tools, and its key |
+| `MEMORY_URL`, `ERRANDS_URL` | The addresses of `memory-mcp` (port 9400) and of `errand-runner`'s app API (port 9501) |
+| `TZ` | The house's time zone, for the times of reminders |
 | `INBOX_DB` | The database file. Default `/data/inbox.db` |
 | `INBOX_SOURCES` | The apps that may send. Default `chat,text,email,calendar` |
 | `INBOX_SHARED_LOGINS` | Optional: email addresses of logins that several people use. The inbox keeps nothing for them |

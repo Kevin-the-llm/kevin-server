@@ -154,9 +154,9 @@ class Doors(unittest.TestCase):
         self.addCleanup(chat.server_close)
         self.addCleanup(chat.shutdown)
         threading.Thread(target=chat.serve_forever, daemon=True).start()
-        real_url = server.CHAT_URL
-        self.addCleanup(setattr, server, "CHAT_URL", real_url)
-        server.CHAT_URL = "http://127.0.0.1:%d" % chat.server_address[1]
+        real_url = server.settings.CHAT_URL
+        self.addCleanup(setattr, server.settings, "CHAT_URL", real_url)
+        server.settings.CHAT_URL = "http://127.0.0.1:%d" % chat.server_address[1]
         head = b"HTTP/1.0 200 OK\r\n"
         for raw in (b"what?\r\n\r\n", head + b"Content-Length: 99\r\n\r\n{}",
                     head + b'\r\n{"email": 5}', head + b"\r\n[]"):

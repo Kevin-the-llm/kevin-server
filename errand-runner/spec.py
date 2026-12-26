@@ -122,7 +122,7 @@ KINDS = {
 }
 
 
-def validate(form, now=None):
+def validate(form, now=None, max_days=MAX_DAYS):
     """A clean errand dict from the model's form, or Invalid."""
     now = now or dt.datetime.now().astimezone()
     if not isinstance(form, dict):
@@ -150,8 +150,8 @@ def validate(form, now=None):
             until = now + dt.timedelta(days=DEFAULT_DAYS)
         if until <= now:
             raise Invalid("'until' is in the past.")
-    if until > now + dt.timedelta(days=MAX_DAYS):
-        raise Invalid("An errand can run for %d days at most." % MAX_DAYS)
+    if until > now + dt.timedelta(days=max_days):
+        raise Invalid("An errand can run for %d days at most." % max_days)
 
     note = form.get("note") or ""
     if not isinstance(note, str):

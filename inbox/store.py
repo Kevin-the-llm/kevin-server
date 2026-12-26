@@ -4,6 +4,7 @@
              after a week at the latest. The id stays, so that a later change
              finds what came of the item.
   switches   per person and app: is Kevin's memory on, and since when
+  made       the memories and reminders that came of an item
   held       what the guard held back: when, from which app and why. No words.
 
 Every call names the owner, and nobody else's row is ever returned.
@@ -17,9 +18,10 @@ DB = os.environ.get("INBOX_DB", "/data/inbox.db")
 KEEP_TEXT = dt.timedelta(days=7)
 KEEP_HELD = dt.timedelta(days=30)
 
-# unread = waits for Kevin; expired = nobody read it in a week; held = the
+# unread = waits for Kevin; read = he is done with it; expired = nobody read it in a week; held = the
 # guard stopped it.
-UNREAD, EXPIRED, HELD = "unread", "expired", "held"
+UNREAD, READ, EXPIRED, HELD = "unread", "read", "expired", "held"
+MEMORY, REMINDER = "memory", "reminder"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -27,11 +29,17 @@ CREATE TABLE IF NOT EXISTS items (
   change TEXT NOT NULL, written_by TEXT NOT NULL, text TEXT NOT NULL,
   digest TEXT NOT NULL, sent_at TEXT NOT NULL, starts_at TEXT, ends_at TEXT,
   state TEXT NOT NULL, received_at TEXT NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (owner, source, source_id));
 CREATE INDEX IF NOT EXISTS items_state ON items(state, received_at);
 CREATE TABLE IF NOT EXISTS switches (
   owner TEXT NOT NULL, source TEXT NOT NULL, is_on INTEGER NOT NULL,
   started_at TEXT NOT NULL, PRIMARY KEY (owner, source));
+CREATE TABLE IF NOT EXISTS made (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
+  source TEXT NOT NULL, source_id TEXT NOT NULL, kind TEXT NOT NULL,
+  ref TEXT NOT NULL, plan_day TEXT NOT NULL, plan TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS made_item ON made(owner, source, source_id);
 CREATE TABLE IF NOT EXISTS held (
   n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
   source TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL);
@@ -145,7 +153,7 @@ def keep(owner, item, digest, now, state=UNREAD):
         if row is None or not row["is_on"]:
             return False
         database.execute(
-            "INSERT OR REPLACE INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)",
             (owner, item["source"], item["source_id"], item["change"],
              item["written_by"], item["text"], digest, _iso(item["sent_at"]),
              _iso(item["starts_at"]), _iso(item["ends_at"]), state, _iso(now)))
@@ -174,6 +182,78 @@ def unread(owner):
         rows = database.execute(
             "SELECT * FROM items WHERE owner=? AND state=? ORDER BY received_at",
             (owner, UNREAD)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def next_unread():
+    """The item to read next, of anybody, or None. Those that failed before
+    come last."""
+    with _Database() as database:
+        row = database.execute("SELECT * FROM items WHERE state=? "
+                               "ORDER BY tries, received_at LIMIT 1", (UNREAD,)).fetchone()
+    if row is None:
+        return None
+    return dict(row)
+
+
+def count_try(item):
+    """Reading this item failed: let the others go first."""
+    with _Database() as database:
+        database.execute(
+            "UPDATE items SET tries=tries+1 WHERE owner=? AND source=? AND source_id=?",
+            (item["owner"], item["source"], item["source_id"]))
+
+
+def is_still_unread(item):
+    """True when this very version of the item still waits."""
+    with _Database() as database:
+        row = database.execute(
+            "SELECT 1 FROM items WHERE owner=? AND source=? AND source_id=? "
+            "AND received_at=? AND state=?",
+            (item["owner"], item["source"], item["source_id"],
+             item["received_at"], UNREAD)).fetchone()
+    return row is not None
+
+
+def mark_read(item):
+    """Kevin is done with this version of the item: its words go now."""
+    with _Database() as database:
+        database.execute(
+            "UPDATE items SET text='', state=? WHERE owner=? AND source=? "
+            "AND source_id=? AND received_at=?",
+            (READ, item["owner"], item["source"], item["source_id"], item["received_at"]))
+
+
+def remember_made(item, kind, ref, plan_day="", plan=""):
+    """Write down what came of an item, to take it back when the item changes."""
+    with _Database() as database:
+        database.execute(
+            "INSERT INTO made(owner, source, source_id, kind, ref, plan_day, plan) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (item["owner"], item["source"], item["source_id"], kind, ref, plan_day, plan))
+
+
+def made_from(item):
+    """What came of this item so far."""
+    with _Database() as database:
+        rows = database.execute(
+            "SELECT * FROM made WHERE owner=? AND source=? AND source_id=?",
+            (item["owner"], item["source"], item["source_id"])).fetchall()
+    return [dict(row) for row in rows]
+
+
+def forget_made(n):
+    """Drop one row of `made`, once the thing itself is gone."""
+    with _Database() as database:
+        database.execute("DELETE FROM made WHERE n=?", (n,))
+
+
+def reminders_on(owner, plan_day):
+    """This person's reminders for plans on that day."""
+    with _Database() as database:
+        rows = database.execute(
+            "SELECT * FROM made WHERE owner=? AND kind=? AND plan_day=?",
+            (owner, REMINDER, plan_day)).fetchall()
     return [dict(row) for row in rows]
 
 

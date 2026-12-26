@@ -45,6 +45,10 @@ components:
         id: {type: string, example: e3fa91c0b2d}
         at: {type: string, format: date-time}
         text: {type: string, example: Take the bins out}
+        source:
+          type: [string, "null"]
+          example: email
+          description: The app that Kevin read it in, or null when the person asked for it.
     Approval:
       type: object
       required: [id, question, host, errand]
@@ -119,6 +123,15 @@ paths:
             application/json:
               schema: {type: array, items: {$ref: "#/components/schemas/Reminder"}}
         "401": {description: Sign in again.}
+  /api/reminders/{id}:
+    delete:
+      summary: Undo one of this person's coming reminders. Any signed-in account may.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Done.}
+        "401": {description: Sign in again.}
+        "404": {description: This person has no such coming reminder.}
   /api/approvals:
     get:
       summary: Open questions for this person.
