@@ -206,7 +206,7 @@ class Reading(unittest.TestCase):
     def setUp(self):
         store.init()
         with store._Database() as database:
-            for table in ("items", "switches", "held", "made"):
+            for table in ("items", "switches", "held", "made", "reminder_texts", "unwanted"):
                 database.execute("DELETE FROM " + table)
         for source in ("text", "calendar"):
             store.switch("alex@x", source, NOW)
@@ -258,6 +258,35 @@ class Reading(unittest.TestCase):
         self.take(an_item("Camping is off"), '{"facts": [], "reminders": []}')
         self.assertEqual(self.kevin.reminders, {})
         self.assertEqual(self.kevin.dropped, ["m1"])
+
+    def test_no_more_reminders_like_one_that_was_not_useful(self):
+        self.take(an_item(self.TEXT), self.CAMPING)
+        reminder_id = list(self.kevin.reminders)[0]
+        self.assertFalse(store.mark_unwanted("sam@x", reminder_id))
+        self.assertTrue(store.mark_unwanted("alex@x", reminder_id))
+        self.assertTrue(store.mark_unwanted("alex@x", reminder_id))
+        self.assertEqual(store.unwanted("alex@x"), ["Do you have your tent and sleeping bag?"])
+        self.kevin.reminders.clear()
+        # Other plans, so that these are not left out as doubles.
+        alike = self.CAMPING.replace("Do you have your tent", "Did you pack the tent")
+        self.take(an_item(self.TEXT.replace("Camping", "Scouting"), source_id="t2"),
+                  alike.replace("Camping", "Scouting"))
+        self.assertEqual(self.kevin.reminders, {})
+        self.assertIn("did not find these reminders useful", self.kevin.asked[-1])
+        other = self.CAMPING.replace("Do you have your tent and sleeping bag?",
+                                     "Is there gas in the car?")
+        self.take(an_item(self.TEXT.replace("Camping", "Fishing"), source_id="t3"),
+                  other.replace("Camping", "Fishing"))
+        self.assertEqual(len(self.kevin.reminders), 1)
+        self.take(an_item(self.TEXT, source_id="t4"), self.CAMPING, owner="sam@x")
+        self.assertEqual(len(self.kevin.reminders), 2)
+
+    def test_only_the_newest_unwanted_ones_count(self):
+        for number in range(store.MOST_UNWANTED + 5):
+            store.remember_text("alex@x", "e%d" % number, "Text %d" % number, NOW)
+            store.mark_unwanted("alex@x", "e%d" % number)
+        self.assertEqual(len(store.unwanted("alex@x")), store.MOST_UNWANTED)
+        self.assertNotIn("Text 0", store.unwanted("alex@x"))
 
     def test_a_deleted_item_needs_no_model(self):
         self.take(an_item(self.TEXT), self.CAMPING)
