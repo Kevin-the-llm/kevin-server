@@ -57,7 +57,7 @@ def read(owner, item, now):
     facts, reminders = [], []
     if item["change"] != items.DELETED:
         try:
-            facts, reminders = _checked_answer(owner, item, now)
+            facts, reminders = answer_about(item, kevin.memories(owner), now)
         except answer.Nonsense:
             store.log_held(owner, item["source"], UNREADABLE, now)
     # Off, or changed again, while Kevin was reading: this answer is void.
@@ -72,10 +72,9 @@ def read(owner, item, now):
     store.mark_read(item)
 
 
-def _checked_answer(owner, item, now):
+def answer_about(item, memories, now):
     """(facts, reminders) that passed the check. Kevin gets a second try when
     the form is wrong."""
-    memories = kevin.memories(owner)
     system_text, user_text = _question(item, memories, now)
     try:
         facts, reminders = answer.parsed(kevin.ask_model(system_text, user_text))

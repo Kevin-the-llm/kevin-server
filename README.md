@@ -144,6 +144,9 @@ short form. Code checks it against the item (`inbox/answer.py`), works out the
 time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to
 `errand-runner`. Without all of the reader's settings, items only wait.
 
+`inbox/try_reader.py` tries made-up items, hostile ones too, on the real model and
+saves nothing. Run it before an app is turned on, and after the model changes.
+
 | Variable | Meaning |
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
