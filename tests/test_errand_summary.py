@@ -185,8 +185,24 @@ class KevinCalendar(SummaryTest):
         self.assertEqual(self.said("alex")[0].count("Piano"), 1)
 
     def test_an_odd_answer_adds_nothing(self):
-        self.answer = {"error": "no"}
-        self.assertEqual(summary.run({"alex"}, MORNING), 0)
+        odd_answers = [{"error": "no"}, [], {"plans": {"a": 1}}, {"plans": ["a", None]},
+                       {"plans": [{"title": 1, "start": []}]}]
+        for odd_answer in odd_answers:
+            with self.subTest(answer=odd_answer):
+                self.answer = odd_answer
+                self.assertEqual(summary.own_plans("alex", MORNING), [])
+
+    def test_one_failure_does_not_stop_the_others_or_come_back(self):
+        def write_for_one(person, _now, _shared):
+            if person == "alex":
+                raise ValueError("odd")
+            return "Good morning"
+
+        self.patch(summary, "write", write_for_one)
+        with mock.patch("traceback.print_exc") as print_error:
+            self.assertEqual(summary.run({"alex", "sam"}, MORNING), 1)
+            self.assertEqual(summary.run({"alex", "sam"}, MORNING), 0)
+        self.assertEqual(print_error.call_count, 1)
 
 
 if __name__ == "__main__":

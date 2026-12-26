@@ -18,6 +18,7 @@ else with a reminder or a plan today gets only their own.
 import datetime as dt
 import json
 import os
+import traceback
 import urllib.request
 
 import addons
@@ -67,10 +68,15 @@ def run(owners, now=None):
     house = household(now) if owners & set(due_people) else []
     made = 0
     for person in due_people:
-        shared = nudges.for_owner(house, person) if person in owners else []
-        text = write(person, now, shared)
-        # A system row: a person's own activity never shows it.
+        # A system row: a person's own activity never shows it. It comes first,
+        # so a summary that fails is not tried again every minute.
         store.log("system", MADE, person, t=now)
+        shared = nudges.for_owner(house, person) if person in owners else []
+        try:
+            text = write(person, now, shared)
+        except Exception:  # noqa: BLE001 -- the others still get theirs
+            traceback.print_exc()
+            continue
         if text:
             store.log(person, "nudge", text, t=now)
             made += 1
@@ -142,8 +148,8 @@ def own_plans(person, now):
     secret = os.environ.get("MCP_TRUSTED_SECRET", "")
     if not CALENDAR_URL or not secret:
         return []
-    events = _safely(lambda: _ask_calendar(person, now, secret))
-    found = [plan(event.get("title"), event.get("start"), now) for event in events]
+    answers = _safely(lambda: _ask_calendar(person, now, secret))
+    found = [plan(answer.get("title"), answer.get("start"), now) for answer in answers]
     return [candidate for candidate in found if candidate]
 
 
@@ -155,7 +161,10 @@ def _ask_calendar(person, now, secret):
     # The address is fixed config (env), not user input.
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with urllib.request.urlopen(request, timeout=20) as response:
-        return json.loads(response.read(MAX_ANSWER_BYTES))["plans"]
+        plans = json.loads(response.read(MAX_ANSWER_BYTES))["plans"]
+    if not isinstance(plans, list):
+        return []
+    return [answer for answer in plans if isinstance(answer, dict)]
 
 
 def own_reminders(person, now):
