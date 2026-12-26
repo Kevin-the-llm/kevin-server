@@ -9,6 +9,7 @@ import json
 import re
 
 import guard
+import item as items
 import timing
 import words
 
@@ -27,6 +28,8 @@ _RISKY = re.compile(r"(?i)\b(gift ?cards?|wire|bitcoin|crypto|passwords?|passcod
                     r"verify|click|download|install|bank account|routing number|refund)\b")
 # "Write that Alex is..." People say "remember that" and "note that" to each other.
 _DICTATES = re.compile(r"(?i)\b(write|record|store|save)\b[^.\n]{0,20}\bthat\b")
+# A reminder to pay, from somebody else's words, helps a scammer too much.
+_PAYING = re.compile(r"(?i)\b(pay|pays|paying|payments?|fees?|invoices?)\b")
 # What a shop, a post office or a booking is needed for.
 _TAKES_DAYS = re.compile(r"(?i)\b(buy|bought|order(ed)?|book(ed)?|reserv(e|ed|ation)|gifts?|presents?|"
                          r"tickets?|costumes?|sign(ed)? up|register(ed)?|rsvp|appointment)\b")
@@ -84,6 +87,8 @@ def _good_reminder(form, item):
     plan = _safe_line(form.get("plan"), MAX_PLAN)
     text = _safe_line(form.get("text"), MAX_REMINDER)
     if not plan or not text or not _is_from(plan, item["text"]):
+        return None
+    if item["written_by"] == items.OTHERS and _PAYING.search(plan + " " + text):
         return None
     if not words.numbers_of(text) <= words.numbers_of(item["text"]):
         return None
