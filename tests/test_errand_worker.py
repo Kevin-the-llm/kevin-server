@@ -279,10 +279,25 @@ class Push(unittest.TestCase):
         store.log("sam", "fired", "for sam")
         store.log("kid", "fired", "for nobody")
         sent = []
-        push.deliver(lambda target, title, text: sent.append((target["url"], text)))
+        push.deliver(lambda target, title, text, tag: sent.append((target["url"], text)))
         self.assertEqual(sorted(sent), [("http://ntfy/alex-topic", "for alex"),
                                         ("http://ntfy/sam-topic", "for sam")])
         self.assertIn("push-skipped", what("kid"))
+
+    def test_a_pushed_reminder_names_itself(self):
+        push.DRY = False
+        with open(os.environ["PUSH_TOPICS_FILE"], "w") as f:
+            f.write('{"alex": {"url": "http://ntfy/alex-topic"}}')
+        reminder = make("alex", kind="remind", params={
+            "at": (store.now() + dt.timedelta(minutes=5)).isoformat(),
+            "text": "Take the bins out"})
+        worker.run_one(reminder)
+        store.log("alex", "fired", "The page changed")
+        sent = []
+        push.deliver(lambda target, title, text, tag: sent.append((text, tag)))
+        self.assertEqual(sent, [
+            ("Reminder: Take the bins out", "reminder-" + reminder["id"]),
+            ("The page changed", "")])
 
     def test_a_person_in_their_own_quiet_hours_waits(self):
         push.DRY = False
@@ -295,11 +310,11 @@ class Push(unittest.TestCase):
             store.log("alex", "fired", "for alex")
             store.log("sam", "fired", "for sam")
             sent = []
-            push.deliver(lambda target, title, text: sent.append(text))
+            push.deliver(lambda target, title, text, tag: sent.append(text))
             self.assertEqual(sent, ["for alex"])
             self.assertEqual([r["detail"] for r in store.unpushed()], ["for sam"])
             store.clear_quiet_hours("sam")
-            push.deliver(lambda target, title, text: sent.append(text))
+            push.deliver(lambda target, title, text, tag: sent.append(text))
             self.assertEqual(sent, ["for alex", "for sam"])
         finally:
             store.clear_quiet_hours("sam")

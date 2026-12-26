@@ -62,19 +62,18 @@ def _url(v):
     return v
 
 
-def _when(v, name, now):
-    """An aware datetime from an ISO string. A time with no zone is local to
-    the server, which is the house."""
+def _when(v, name):
+    """A local datetime from an ISO string. A time with no zone is local to the
+    server, which is the house, with the offset of that day: a clock change can
+    come before it."""
     if not isinstance(v, str):
         raise Invalid("'%s' must be a date and time, like 2026-12-01T17:00." % name)
     try:
         t = dt.datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
-    except ValueError:
+        return t.astimezone()
+    except (ValueError, OverflowError):
         raise Invalid("'%s' must be a date and time, like 2026-12-01T17:00."
                       % name) from None
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=now.tzinfo)
-    return t
 
 
 def _page_changed(p, now):
@@ -106,7 +105,7 @@ def _calendar_soon(p, now):
 
 
 def _remind(p, now):
-    at = _when(p.get("at"), "at", now)
+    at = _when(p.get("at"), "at")
     if at <= now:
         raise Invalid("'at' is in the past.")
     return {"at": at.isoformat(timespec="minutes"),
@@ -140,13 +139,13 @@ def validate(form, now=None):
 
     if kind == "remind":
         every = 0
-        until = _when(params["at"], "at", now)
+        until = _when(params["at"], "at")
     else:
         floor = MIN_WEB_EVERY if web else MIN_EVERY
         every = int(_number(form.get("every", floor), "every", 1, 7 * 24 * 60))
         every = max(every, floor)           # asking for faster is not an error
         if form.get("until"):
-            until = _when(form["until"], "until", now)
+            until = _when(form["until"], "until")
         else:
             until = now + dt.timedelta(days=DEFAULT_DAYS)
         if until <= now:

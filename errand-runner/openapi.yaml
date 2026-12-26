@@ -38,6 +38,13 @@ components:
         note: {type: string}
         last_run: {type: string, format: date-time, nullable: true}
         last_result: {type: string, nullable: true}
+    Reminder:
+      type: object
+      required: [id, at, text]
+      properties:
+        id: {type: string, example: e3fa91c0b2d}
+        at: {type: string, format: date-time}
+        text: {type: string, example: Take the bins out}
     Approval:
       type: object
       required: [id, question, host, errand]
@@ -95,6 +102,23 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Ok"}
         "404": {description: Not this person's running errand.}
+  /api/reminders:
+    get:
+      summary: >
+        This person's reminders from 12 hours ago to a week ahead, for the
+        phone to set its own alarms. Any signed-in account may ask. A cancelled
+        reminder is left out.
+      description: >
+        A reminder is also pushed to the person's ntfy topic when it is due,
+        with the tag "reminder-" and its id. A phone that has the reminder from
+        this list skips that push.
+      responses:
+        "200":
+          description: Soonest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Reminder"}}
+        "401": {description: Sign in again.}
   /api/approvals:
     get:
       summary: Open questions for this person.
