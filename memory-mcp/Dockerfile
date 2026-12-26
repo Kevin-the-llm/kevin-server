@@ -1,7 +1,7 @@
 # memory-mcp: Kevin's persistent, hand-editable markdown memory.
 # Same base and reasoning as image-mcp/Dockerfile. Stdlib plus `mcp`.
 # kevin-deploy runs a second copy with MCP_READER=1 for voice.
-FROM python:3.15-alpine@sha256:20a82dbc2783112ddb91d1534603f802d222a3e63e593cd002eb2ac534e70211
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 RUN apk upgrade --no-cache
 
