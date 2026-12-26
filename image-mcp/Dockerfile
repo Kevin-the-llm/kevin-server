@@ -1,7 +1,7 @@
 # image-mcp: the MCP server behind Kevin's image, edit and video tools.
 # Alpine because its base carries no unpatched HIGH findings, and this server
 # is stdlib plus `mcp` and `httpx`, with no subprocess and no C extension.
-FROM python:3.15-alpine@sha256:20a82dbc2783112ddb91d1534603f802d222a3e63e593cd002eb2ac534e70211
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 # The one unpinned input: Alpine keeps only the current version of each
 # package, so a pinned `apk add pkg=x` breaks as soon as a fix ships.
