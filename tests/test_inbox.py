@@ -140,6 +140,30 @@ class Doors(unittest.TestCase):
             self.assertEqual(self.call("GET", "/api/switches", None, headers)[0], 401)
             self.assertEqual(self.call("GET", "/api/held", None, headers)[0], 401)
 
+    def test_a_bad_answer_from_the_chat_server_lets_nobody_in(self):
+        class Chat(http.server.BaseHTTPRequestHandler):
+            raw = b""
+
+            def do_GET(self):
+                self.wfile.write(self.raw)
+
+            def log_message(self, *args):
+                pass
+
+        chat = http.server.HTTPServer(("127.0.0.1", 0), Chat)
+        self.addCleanup(chat.server_close)
+        self.addCleanup(chat.shutdown)
+        threading.Thread(target=chat.serve_forever, daemon=True).start()
+        real_url = server.CHAT_URL
+        self.addCleanup(setattr, server, "CHAT_URL", real_url)
+        server.CHAT_URL = "http://127.0.0.1:%d" % chat.server_address[1]
+        head = b"HTTP/1.0 200 OK\r\n"
+        for raw in (b"what?\r\n\r\n", head + b"Content-Length: 99\r\n\r\n{}",
+                    head + b'\r\n{"email": 5}', head + b"\r\n[]"):
+            Chat.raw = raw
+            headers = {"Authorization": "Bearer new-login"}
+            self.assertEqual(self.call("GET", "/api/switches", None, headers)[0], 401, raw)
+
     def test_the_same_item_twice_counts_once(self):
         sent_at = in_hours(0)
         self.assertEqual(self.send(sent_at=sent_at), "kept")

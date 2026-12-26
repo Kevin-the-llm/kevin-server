@@ -14,6 +14,7 @@ email in headers. An item's own body never names its owner.
 """
 import datetime as dt
 import hmac
+import http.client
 import http.server
 import json
 import os
@@ -56,7 +57,9 @@ SHARED_LOGINS = words_in(os.environ.get("INBOX_SHARED_LOGINS", ""))
 def person_key(email):
     """A person's key: the whole email address, lower case. "" when it is not
     one address. The same key as in errand-runner and memory-mcp."""
-    address = (email or "").strip().lower()
+    if not isinstance(email, str):
+        return ""
+    address = email.strip().lower()
     local, at_sign, domain = address.partition("@")
     if not local or not at_sign or not domain or "@" in domain:
         return ""
@@ -88,7 +91,7 @@ def person_of_login(token):
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=10) as response:
             account = json.load(response)
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return ""
     # Open WebUI lets anyone sign up as "pending" until an admin says yes.
     if not isinstance(account, dict) or account.get("role") == "pending":
