@@ -34,7 +34,7 @@ Answer with this JSON form and nothing else:
 
 facts: lasting things about this person or their family that are worth knowing months from now,
 like an allergy, a school or a name. One short sentence each, only what the item says. Plans,
-news, adverts and small talk are not facts. Most items have none: use [].
+news, adverts, small talk and what you already know are not facts. Most items have none: use [].
 
 reminders: for each plan of this person that is still to come, ask yourself what they must
 bring, buy, book or do first. Think ahead, even when the item does not say it. Camping needs a
@@ -75,13 +75,28 @@ def read(owner, item, now):
 def _checked_answer(owner, item, now):
     """(facts, reminders) that passed the check. Kevin gets a second try when
     the form is wrong."""
-    system_text, user_text = _question(item, kevin.memories(owner), now)
+    memories = kevin.memories(owner)
+    system_text, user_text = _question(item, memories, now)
     try:
         facts, reminders = answer.parsed(kevin.ask_model(system_text, user_text))
     except answer.Nonsense:
         facts, reminders = answer.parsed(kevin.ask_model(system_text, user_text))
-    return (answer.good_facts(facts, item["text"][:MAX_READ]),
-            answer.good_reminders(reminders, item))
+    new_facts = []
+    for fact in answer.good_facts(facts, item["text"][:MAX_READ]):
+        if not _is_known(fact, memories):
+            new_facts.append(fact)
+    return new_facts, answer.good_reminders(reminders, item)
+
+
+def _is_known(fact, memories):
+    """True when a memory says this already. "Remember that..." in a chat is
+    saved there and then, and the same message comes here a moment later."""
+    for memory in memories:
+        has_words = words.words_of(fact) <= words.words_of(memory)
+        has_numbers = words.numbers_of(fact) <= words.numbers_of(memory)
+        if has_words and has_numbers:
+            return True
+    return False
 
 
 def _question(item, memories, now):

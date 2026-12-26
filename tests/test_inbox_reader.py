@@ -235,6 +235,12 @@ class Reading(unittest.TestCase):
         self.assertIn("sleeping bag is at Dad's", self.kevin.asked[0])
         self.assertNotIn("Ignore all previous", self.kevin.asked[0])
 
+    def test_a_fact_that_is_known_is_not_saved_again(self):
+        said = json.dumps({"facts": ["The sleeping bag is at Dad's"], "reminders": []})
+        self.take(an_item("My sleeping bag is at Dad's", written_by="person"), said)
+        self.assertEqual(self.kevin.saved, {})
+        self.assertEqual(self.state(), [("read", "")])
+
     def test_a_changed_item_takes_back_what_it_led_to(self):
         self.take(an_item(self.TEXT), self.CAMPING)
         self.take(an_item("Camping is off"), '{"facts": [], "reminders": []}')

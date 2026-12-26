@@ -148,7 +148,7 @@ time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
 | `CHAT_URL`, `CHAT_SERVER` | The chat server that checks a login, and its kind: `librechat` (default) or `openwebui` |
-| `READER_AGENT_ID`, `READER_API_KEY` | The reader: a LibreChat agent or an Open WebUI model with no tools, and its key |
+| `OLLAMA_URL`, `READER_MODEL` | The reader's model. Use the chat's own model, so that only one is on the graphics card |
 | `MEMORY_URL`, `ERRANDS_URL` | The addresses of `memory-mcp` (port 9400) and of `errand-runner`'s app API (port 9501) |
 | `TZ` | The house's time zone, for the times of reminders |
 | `INBOX_DB` | The database file. Default `/data/inbox.db` |
