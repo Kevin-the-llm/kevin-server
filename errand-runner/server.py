@@ -43,6 +43,7 @@ import music
 import people
 import push
 import quick
+import reminders
 import spec
 import store
 import voice
@@ -55,7 +56,8 @@ MCP_PORT = int(os.environ.get("MCP_HTTP_PORT", "9500"))
 API_PORT = int(os.environ.get("API_HTTP_PORT", "9501"))
 TRUSTED_SECRET = os.environ.get("MCP_TRUSTED_SECRET", "")
 # Who may have errands: owner keys (the part of the email before the @),
-# comma-separated. Empty = nobody. Accounts not listed still get the phone tools.
+# comma-separated. Empty = nobody. Accounts not listed still get reminders and
+# the phone tools.
 OWNERS = people.OWNERS
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")   # to check an app login
 # Which chat server CHAT_URL is: "librechat" or "openwebui". Each one names
@@ -69,6 +71,8 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
 
 NOT_PROVEN = "Not allowed: this caller did not prove who it is."
 NOT_FOR_YOU = "Errands are not turned on for this account."
+ONLY_REMINDERS = ("Not set up. This account can have reminders (kind remind), but "
+                  "no other errands.")
 
 mcp = MCPServer("errands")
 
@@ -76,8 +80,9 @@ mcp = MCPServer("errands")
 owner_key = people.owner_key
 
 
-def caller(ctx):
-    """Owner key of the person behind this tool call, or a refusal string.
+def person(ctx):
+    """Key of the person behind this tool call, or a refusal string. For what
+    every login may have, like reminders.
 
     Unlike memory-mcp there is no "legacy" caller here: no secret, no errand.
     """
@@ -90,7 +95,17 @@ def caller(ctx):
             sent.encode(), TRUSTED_SECRET.encode()):
         return None, NOT_PROVEN
     who = owner_key(h.get("x-user-email", ""))
-    if not who or who not in OWNERS:
+    if not who:
+        return None, NOT_FOR_YOU
+    return who, None
+
+
+def caller(ctx):
+    """Like person(), for what only the owners may have."""
+    who, no = person(ctx)
+    if no:
+        return None, no
+    if who not in OWNERS:
         return None, NOT_FOR_YOU
     return who, None
 
@@ -133,9 +148,12 @@ def create_errand(kind: str, params: dict, every: int = 60, until: str = "",
     Repeat that sentence to the user. If it was refused, do not try again with
     guessed values: ask the user for what is missing.
     """
-    who, no = caller(ctx)
+    who, no = person(ctx)
     if no:
         return no
+    is_owner = who in OWNERS
+    if kind != "remind" and not is_owner:
+        return ONLY_REMINDERS
     try:
         e = spec.validate({"kind": kind, "params": params, "every": every,
                            "until": until, "note": note}, store.now())
@@ -158,14 +176,16 @@ def create_errand(kind: str, params: dict, every: int = 60, until: str = "",
                      "(Approvals). Tell the user that.")
     eid = store.add(who, e)
     store.log(who, "created", spec.describe(e), eid)
-    return ("Set up (id %s): %s%s The user can undo it in the app."
-            % (eid, spec.describe(e), extra))
+    undo = "The user can undo it in the app."
+    if not is_owner:
+        undo = "The user can ask you to cancel it."
+    return "Set up (id %s): %s%s %s" % (eid, spec.describe(e), extra, undo)
 
 
 @mcp.tool()
 def list_errands(ctx: Context = None) -> str:
     """List the user's errands that are running or waiting for approval."""
-    who, no = caller(ctx)
+    who, no = person(ctx)
     if no:
         return no
     mine = store.of(who)
@@ -178,7 +198,7 @@ def list_errands(ctx: Context = None) -> str:
 @mcp.tool()
 def cancel_errand(id: str, ctx: Context = None) -> str:
     """Stop one of the user's errands. `id` comes from list_errands."""
-    who, no = caller(ctx)
+    who, no = person(ctx)
     if no:
         return no
     e = store.get(id.strip())
@@ -678,6 +698,11 @@ class Api(http.server.BaseHTTPRequestHandler):
             if not account:
                 return None
             return self._send(200, {"parent": account in OWNERS})
+        if path == "/api/reminders":
+            account = self._account()
+            if not account:
+                return None
+            return self._send(200, reminders.for_phone(account, store.now()))
         who = self._who()
         if not who:
             return None

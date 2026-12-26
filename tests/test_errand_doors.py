@@ -1,6 +1,7 @@
 """The errand runner's two app doors: the voice door lets any signed-in
 account in; every other door is for errand owners only. mcp is stood in by a
 fake, so the server module loads in CI."""
+import datetime as dt
 import io
 import json
 import os
@@ -88,6 +89,50 @@ class Doors(unittest.TestCase):
         self.assertIsNone(server.app_account(""))
         self.assertIsNone(server.app_owner(None))
 
+
+
+class ReminderTools(unittest.TestCase):
+    """What the chat tools let a login do that is not an owner."""
+
+    def setUp(self):
+        server.store.init()
+        with server.store._lock, server.store._db() as c:
+            c.execute("DELETE FROM errands")
+        real_secret = server.TRUSTED_SECRET
+        self.addCleanup(setattr, server, "TRUSTED_SECRET", real_secret)
+        server.TRUSTED_SECRET = "s3cret"
+
+    def asked_by(self, email, secret="s3cret"):
+        headers = {"X-MCP-Secret": secret, "X-User-Email": email}
+        return types.SimpleNamespace(headers=headers)
+
+    def remind(self, ctx):
+        at = (server.store.now() + dt.timedelta(hours=1)).isoformat()
+        return server.create_errand("remind", {"at": at, "text": "Bins"}, ctx=ctx)
+
+    def test_any_login_sets_sees_and_cancels_its_own_reminder(self):
+        kid = self.asked_by("kid@x")
+        self.assertIn("Set up", self.remind(kid))
+        reminder = server.store.of("kid@x")[0]
+        self.assertIn("Bins", server.list_errands(ctx=kid))
+
+        sibling = self.asked_by("sibling@x")
+        self.assertEqual(server.list_errands(ctx=sibling), "No errands are running.")
+        self.assertIn("No running errand", server.cancel_errand(reminder["id"], ctx=sibling))
+
+        self.assertIn("Stopped", server.cancel_errand(reminder["id"], ctx=kid))
+        self.assertEqual(server.store.of("kid@x"), [])
+
+    def test_other_errands_stay_with_the_owners(self):
+        self.assertEqual(server.create_errand("calendar_soon", {}, ctx=self.asked_by("kid@x")),
+                         server.ONLY_REMINDERS)
+        self.assertIn("Set up", server.create_errand(
+            "calendar_soon", {}, ctx=self.asked_by("owner.one@x")))
+
+    def test_a_caller_without_the_secret_or_a_name_gets_nothing(self):
+        self.assertEqual(self.remind(self.asked_by("kid@x", secret="guess")),
+                         server.NOT_PROVEN)
+        self.assertEqual(self.remind(self.asked_by("")), server.NOT_FOR_YOU)
 
 
 class Routes(unittest.TestCase):
@@ -202,6 +247,36 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/place", "t-owner", b'{"zip": "00000"}')[0], 404)
         self.assertEqual(json.loads(self.call("POST", "/api/place", "t-owner",
                                               b'{"reset": true}')[1])["own"], False)
+
+    def test_every_account_gets_its_own_reminders_for_the_phone(self):
+        server.store.init()
+        with server.store._lock, server.store._db() as c:
+            c.execute("DELETE FROM errands")
+        now = server.store.now()
+
+        def add_reminder(owner, text, **from_now):
+            at = (now + dt.timedelta(**from_now)).isoformat(timespec="minutes")
+            errand = {"kind": "remind", "params": {"at": at, "text": text},
+                      "every": 0, "until": at, "note": ""}
+            return server.store.add(owner, errand)
+
+        add_reminder("guest", "second", hours=5)
+        add_reminder("guest", "first", hours=1)
+        rung = add_reminder("guest", "just rung", hours=-1)
+        server.store.set_state(rung, server.store.DONE)
+        cancelled = add_reminder("guest", "cancelled", hours=2)
+        server.store.set_state(cancelled, server.store.CANCELLED)
+        add_reminder("guest", "next month", days=30)
+        long_ago = add_reminder("guest", "long ago", days=-2)
+        server.store.set_state(long_ago, server.store.DONE)
+        add_reminder("owner.one@x", "somebody else's", hours=1)
+
+        status, raw = self.call("GET", "/api/reminders", "t-guest")
+        self.assertEqual(status, 200)
+        got = json.loads(raw)
+        self.assertEqual([r["text"] for r in got], ["just rung", "first", "second"])
+        self.assertEqual(sorted(got[0]), ["at", "id", "text"])
+        self.assertEqual(self.call("GET", "/api/reminders", "nobody")[0], 401)
 
     def test_wrong_quiet_hours_are_refused(self):
         for body in (b'{"from": 24, "to": 7}', b'{"from": -1, "to": 7}', b'{"from": "22", "to": 7}',

@@ -95,9 +95,20 @@ def login(owner):
                  "user": reader["user"], "password": reader.get("password", "")}
 
 
-def send(target, title, text):
+def reminder_tag(errand_id):
+    """The ntfy tag that names the reminder a push is about, or "". A phone
+    that set its own alarm for that reminder skips the push."""
+    errand = store.get(errand_id) if errand_id else None
+    if errand is None or errand["kind"] != "remind":
+        return ""
+    return "reminder-" + errand["id"]
+
+
+def send(target, title, text, tag=""):
     req = urllib.request.Request(target["url"], data=text.encode(), method="POST")
     req.add_header("Title", title)
+    if tag:
+        req.add_header("Tags", tag)
     if target.get("user"):
         cred = "%s:%s" % (target["user"], target.get("password", ""))
         req.add_header("Authorization",
@@ -124,7 +135,8 @@ def deliver(sender=send):
                       row["errand"])
         else:
             try:
-                sender(topic_of(owner, topics), "Kevin", row["detail"])
+                sender(topic_of(owner, topics), "Kevin", row["detail"],
+                       reminder_tag(row["errand"]))
                 store.log(owner, "pushed", row["detail"], row["errand"])
                 sent += 1
             except OSError as e:

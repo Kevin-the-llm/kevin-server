@@ -6,6 +6,7 @@ Run: python3 tests/test_errand_spec.py
 import datetime as dt
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
@@ -43,6 +44,22 @@ class Good(unittest.TestCase):
         e = ok(kind="remind", params={"at": "2026-11-15T17:00", "text": "Call"})
         self.assertEqual(e["every"], 0)
         self.assertTrue(e["params"]["at"].startswith("2026-11-15T17:00"))
+
+    def test_a_reminder_after_a_clock_change_keeps_its_hour(self):
+        self.addCleanup(time.tzset)
+        self.addCleanup(os.environ.__setitem__, "TZ", os.environ.get("TZ", "UTC"))
+        os.environ["TZ"] = "America/Chicago"
+        time.tzset()
+        winter = dt.datetime(2026, 3, 1, 12, 0).astimezone()
+        form = {"kind": "remind", "params": {"at": "2026-03-10T17:00", "text": "Call"}}
+        self.assertEqual(spec.validate(form, winter)["params"]["at"],
+                         "2026-03-10T17:00-05:00")
+
+    def test_a_reminder_in_another_time_zone_is_kept_in_local_time(self):
+        e = ok(kind="remind", params={"at": "2026-11-15T17:00-06:00", "text": "Call"})
+        at = dt.datetime.fromisoformat(e["params"]["at"])
+        self.assertEqual(at, dt.datetime(2026, 11, 15, 23, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(at.utcoffset(), at.astimezone().utcoffset())
 
     def test_every_good_errand_can_be_said_in_plain_words(self):
         forms = [
@@ -82,6 +99,7 @@ class Bad(unittest.TestCase):
         self.bad(kind="mail_fact", params={"keyword": "field trip"})   # not a public kind
         self.bad(kind="remind", params={"at": "2026-11-13T08:00", "text": "x"})
         self.bad(kind="remind", params={"at": "tomorrow", "text": "x"})
+        self.bad(kind="remind", params={"at": "0001-01-01T00:00", "text": "x"})
         self.bad(kind="remind", params={"at": "2026-11-20T08:00"})
 
     def test_an_errand_cannot_run_forever(self):

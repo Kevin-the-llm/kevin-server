@@ -36,7 +36,8 @@ without the right secret is refused.
 The errand runner's app API is different. The app sends the person's chat
 login, and the errand runner asks the chat server (`CHAT_URL`) whose login it
 is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
-gets the voice doors.
+gets the voice doors and its own reminders ("remind me at 5"). The app reads the
+coming reminders from `/api/reminders` and sets alarms on the phone.
 
 A person's key is the whole email address: `jane@example.com` and
 `jane@other.example` are two people. An Open WebUI account that still waits
@@ -76,7 +77,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | Variable | Meaning |
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
-| `ERRAND_OWNERS` | Comma-separated email addresses of the people who may have errands |
+| `ERRAND_OWNERS` | Comma-separated email addresses of the people who may have errands. Everyone else can have reminders only |
 | `KEVIN_ERRANDS_URL`, `KEVIN_NTFY_URL`, `KEVIN_MAIL_URL`, `KEVIN_CALENDAR_URL`, `KEVIN_LINKS_URL`, `KEVIN_SECURE_URL` | Public addresses listed at `/.well-known/kevin` for the apps |
 | `CHAT_URL` | The chat server, to check app logins and reach the nudge model |
 | `CHAT_SERVER` | `librechat` (default) or `openwebui` |
