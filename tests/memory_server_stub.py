@@ -22,6 +22,9 @@ class FakeServer:
     def tool(self, *args, **kwargs):
         return lambda function: function
 
+    def custom_route(self, *args, **kwargs):
+        return lambda function: function
+
     def run(self, *args, **kwargs):
         raise AssertionError("tests must never start the server")
 

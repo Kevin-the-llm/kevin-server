@@ -130,6 +130,17 @@ nudges. An add-on that fails to load stops the start.
 
 ### memory-mcp
 
+Kevin's other services use two doors here, with the same two headers as the chat
+server (`X-MCP-Secret`, `X-User-Email`):
+
+- `/memories`: GET lists a person's memories. POST adds one, with `content`,
+  `source` and `written_by` (`person` or `others`).
+- `/memories/{name}`: POST `{"keep": true or false}` answers a waiting memory,
+  and DELETE removes one.
+
+A memory in somebody else's words waits for the person's yes, and the chat model
+does not see it before that.
+
 | Variable | Meaning |
 | --- | --- |
 | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |

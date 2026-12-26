@@ -13,11 +13,16 @@ WHOSE FACT IS THIS? Every memory carries an `owner`. HOUSEHOLD is the shared
 pool everyone sees; anything else is one person's own and is shown only to
 them. The chat server says who is asking (see "who is asking" below), so the
 model can only choose between "mine" and "household".
+
+WHOSE WORDS ARE THESE? A fact from what other people wrote (a text, an email)
+is waiting until its owner says yes. The chat model never sees a waiting fact.
+The doors for that (/memories) are for Kevin's other services, not the model.
 """
 import hmac
 import json
 import os
 import re
+import secrets
 import tempfile
 import time
 
@@ -31,6 +36,12 @@ INDEX = "MEMORY.md"
 # Unknown types fold to "reference".
 TYPES = ("user", "household", "project", "reference")
 HOUSEHOLD = "household"
+
+# A waiting fact is not used until its owner says yes.
+SAVED, WAITING = "saved", "waiting"
+# Who wrote the words a fact comes from: its owner, or somebody else.
+PERSON, OTHERS = "person", "others"
+MAX_FACT = 500          # characters in a fact that a service adds
 
 
 def _person_key(email: str) -> str:
@@ -176,7 +187,9 @@ def _reader_may_ask(ctx) -> bool:
 
 
 def _mine(memory: dict, caller: str) -> bool:
-    """May `caller` see or change this memory?"""
+    """May the chat model see or change this memory for `caller`?"""
+    if memory["state"] != SAVED:
+        return False
     return memory["owner"] in (HOUSEHOLD, caller)
 
 
@@ -255,8 +268,7 @@ def _write_atomic(path: str, text: str) -> None:
 
 
 def _parse(path: str) -> dict | None:
-    """Parse a memory file into {name, description, type, owner, content}.
-    A minimal front matter parser (no PyYAML) matching what _render writes."""
+    """Parse a memory file into a dict with the keys returned below. A minimal front matter parser (no PyYAML) matching what _render writes."""
     try:
         with open(path) as memory_file:
             raw = memory_file.read()
@@ -277,12 +289,24 @@ def _parse(path: str) -> dict | None:
         "type": _norm_type(meta.get("type", "")),
         # A hand-written file with no `owner:` line is a shared fact.
         "owner": _stored_owner(meta.get("owner", "")),
+        "source": meta.get("source", ""),
+        "written_by": meta.get("written_by") or PERSON,
+        "state": _stored_state(meta.get("state", "")),
         "content": body.strip(),
     }
 
 
+def _stored_state(text: str) -> str:
+    """The state in a memory file. Files from before 0.3.18 have none and are
+    saved. A word that is not known counts as waiting, so it is never used."""
+    if text in ("", SAVED):
+        return SAVED
+    return WAITING
+
+
 def _render(name: str, description: str, memory_type: str, content: str,
-            owner: str = HOUSEHOLD) -> str:
+            owner: str = HOUSEHOLD, source: str = "",
+            written_by: str = PERSON, state: str = SAVED) -> str:
     """The text of a memory file."""
     return (
         "---\n"
@@ -290,13 +314,22 @@ def _render(name: str, description: str, memory_type: str, content: str,
         f"description: {description}\n"
         f"type: {memory_type}\n"
         f"owner: {owner}\n"
+        f"source: {source}\n"
+        f"written_by: {written_by}\n"
+        f"state: {state}\n"
         "---\n\n"
         f"{content.strip()}\n"
     )
 
 
 def _all() -> list[dict]:
-    """Every memory on disk, sorted by file name."""
+    """Every saved memory, sorted by file name. Waiting ones are left out, so
+    nothing the model reads can hold one by mistake."""
+    return [memory for memory in _with_waiting() if memory["state"] == SAVED]
+
+
+def _with_waiting() -> list[dict]:
+    """Every memory on disk, saved and waiting, sorted by file name."""
     if not os.path.isdir(MEMORY_DIR):
         return []
     memories = []
@@ -376,11 +409,17 @@ def save_memory(content: str, type: str = "user",
     if who == HOUSEHOLD and not _may_share(caller):
         return OWNERS_ONLY
     existing = _parse(_path(slug))
-    # The model cannot overwrite someone else's fact, or a shared one the
-    # caller may not change, by reusing its name.
-    if existing and not _may_change(existing, caller):
-        return f"The name '{slug}' is already in use. Choose another name."
-    _write_atomic(_path(slug), _render(slug, summary, memory_type, content, who))
+    source, written_by = "chat", PERSON
+    if existing:
+        # The model cannot overwrite someone else's fact, a shared one the
+        # caller may not change, or a waiting one, by reusing its name.
+        if not _mine(existing, caller) or not _may_change(existing, caller):
+            return f"The name '{slug}' is already in use. Choose another name."
+        # Somebody else's words stay marked as theirs.
+        if existing["written_by"] == OTHERS:
+            source, written_by = existing["source"], OTHERS
+    _write_atomic(_path(slug), _render(slug, summary, memory_type, content, who,
+                                       source, written_by))
     _rebuild_index()
     return f"Saved memory '{slug}' ({memory_type}, owner: {who})."
 
@@ -412,6 +451,8 @@ def list_memories(ctx: Context = None) -> str:
             who = ""
             if memory["owner"] != HOUSEHOLD:
                 who = f" ({memory['owner']})"
+            if memory["written_by"] == OTHERS:
+                who += f" (from {memory['source']}, somebody else's words)"
             lines.append(f"  - {memory['name']}{who}: {memory['content']}")
     return "\n".join(lines)
 
@@ -445,7 +486,8 @@ def update_memory(name: str, content: str = "", description: str = "",
     # One line only: a second line could rewrite the file's header, owner included.
     new_description = new_description.strip().splitlines()[0][:200]
     _write_atomic(_path(slug),
-                  _render(slug, new_description, new_type, new_content, new_owner))
+                  _render(slug, new_description, new_type, new_content, new_owner,
+                          existing["source"], existing["written_by"]))
     _rebuild_index()
     return f"Updated memory '{slug}'."
 
@@ -471,6 +513,164 @@ def delete_memory(name: str, ctx: Context = None) -> str:
     return f"Deleted memory '{slug}'."
 
 
+class BadRequest(Exception):
+    """A service sent something these doors do not take."""
+
+
+def _checked_fact(form) -> dict:
+    """The fact in a service's request, cleaned. Raises BadRequest."""
+    if not isinstance(form, dict):
+        raise BadRequest("send a JSON object")
+    content = form.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise BadRequest("'content' is missing")
+    content = " ".join(content.split())
+    if len(content) > MAX_FACT:
+        raise BadRequest("'content' is over %d characters" % MAX_FACT)
+    source = form.get("source")
+    if not isinstance(source, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,29}", source):
+        raise BadRequest("'source' must be an app's short name, like email")
+    written_by = form.get("written_by")
+    if written_by not in (PERSON, OTHERS):
+        raise BadRequest("'written_by' must be person or others")
+    return {"content": content, "source": source, "written_by": written_by}
+
+
+def add_fact(caller: str, form) -> dict:
+    """Keep a fact that a service found for `caller`, always as their own. One
+    in somebody else's words waits for the owner's yes."""
+    fact = _checked_fact(form)
+    state = SAVED
+    if fact["written_by"] == OTHERS:
+        state = WAITING
+    # The random end keeps it from landing on a memory that is already there.
+    slug = "%s-%s" % (_slug(fact["content"])[:50].strip("-"), secrets.token_hex(4))
+    _write_atomic(_path(slug), _render(slug, fact["content"][:200], "user",
+                                       fact["content"], caller, fact["source"],
+                                       fact["written_by"], state))
+    _rebuild_index()
+    return _for_app(_parse(_path(slug)), caller)
+
+
+def _for_app(memory: dict, caller: str) -> dict:
+    """A memory as the Kevin app shows it."""
+    return {
+        "name": memory["name"],
+        "content": memory["content"],
+        "source": memory["source"],
+        "written_by": memory["written_by"],
+        "state": memory["state"],
+        "shared": memory["owner"] == HOUSEHOLD,
+        "can_delete": _may_change(memory, caller),
+    }
+
+
+def facts_of(caller: str) -> list[dict]:
+    """What `caller` may see, waiting facts included."""
+    return [_for_app(memory, caller)
+            for memory in _visible_to(_with_waiting(), caller)]
+
+
+def _fact_named(name: str) -> dict | None:
+    """The memory whose file is exactly `name`, or None."""
+    if name != _slug(name):
+        return None
+    return _parse(_path(name))
+
+
+def answer_fact(caller: str, name: str, keep: bool) -> bool:
+    """The owner's yes or no to a waiting fact. False when `caller` has no
+    waiting fact with that name."""
+    memory = _fact_named(name)
+    if not memory or memory["owner"] != caller or memory["state"] != WAITING:
+        return False
+    if keep:
+        _write_atomic(_path(name), _render(name, memory["description"], memory["type"],
+                                           memory["content"], caller, memory["source"],
+                                           memory["written_by"], SAVED))
+    else:
+        os.remove(_path(name))
+    _rebuild_index()
+    return True
+
+
+def remove_fact(caller: str, name: str) -> bool:
+    """Delete a memory that `caller` may change, saved or waiting."""
+    memory = _fact_named(name)
+    if not memory or not _may_change(memory, caller):
+        return False
+    os.remove(_path(name))
+    _rebuild_index()
+    return True
+
+
+def _service_caller(headers) -> str:
+    """The person a service asks for. Unlike a chat tool, a request that names
+    nobody is refused: there is no shared pool to fall back to."""
+    caller = _caller(headers)
+    if caller == HOUSEHOLD:
+        raise Refused()
+    return caller
+
+
+async def _json_of(request):
+    """The request's JSON body. Raises BadRequest."""
+    try:
+        return await request.json()
+    except ValueError:
+        raise BadRequest("the body is not JSON")
+
+
+async def handle_facts(request) -> tuple[int, object]:
+    """GET lists the person's facts; POST adds one."""
+    try:
+        caller = _service_caller(request.headers)
+        if request.method == "GET":
+            return 200, facts_of(caller)
+        return 200, add_fact(caller, await _json_of(request))
+    except Refused:
+        return 401, {"error": REFUSED}
+    except BadRequest as problem:
+        return 400, {"error": str(problem)}
+
+
+async def handle_one_fact(request) -> tuple[int, object]:
+    """POST answers a waiting fact with {"keep": true or false}; DELETE
+    removes a fact."""
+    try:
+        caller = _service_caller(request.headers)
+        name = request.path_params["name"]
+        if request.method == "DELETE":
+            found = remove_fact(caller, name)
+        else:
+            form = await _json_of(request)
+            if not isinstance(form, dict) or not isinstance(form.get("keep"), bool):
+                raise BadRequest('send {"keep": true or false}')
+            found = answer_fact(caller, name, form["keep"])
+    except Refused:
+        return 401, {"error": REFUSED}
+    except BadRequest as problem:
+        return 400, {"error": str(problem)}
+    if not found:
+        return 404, {"error": "not found"}
+    return 200, {"ok": True}
+
+
+# The reader's callers cannot say who they are, so it has none of these doors.
+if not READER:
+    @mcp.custom_route("/memories", methods=["GET", "POST"])
+    async def facts_door(request):
+        from starlette.responses import JSONResponse
+        status, body = await handle_facts(request)
+        return JSONResponse(body, status_code=status)
+
+    @mcp.custom_route("/memories/{name}", methods=["POST", "DELETE"])
+    async def one_fact_door(request):
+        from starlette.responses import JSONResponse
+        status, body = await handle_one_fact(request)
+        return JSONResponse(body, status_code=status)
+
+
 def move_old_owner_keys(emails: list[str]) -> int:
     """Give each listed person the files still under their old key (the part
     before the @). Returns how many files changed. Two listed people with
@@ -492,7 +692,8 @@ def move_old_owner_keys(emails: list[str]) -> int:
             continue
         slug = _slug(memory["name"])
         _write_atomic(_path(slug), _render(slug, memory["description"], memory["type"],
-                                           memory["content"], new_keys[0]))
+                                           memory["content"], new_keys[0],
+                                           memory["source"], memory["written_by"]))
         moved += 1
     return moved
 
