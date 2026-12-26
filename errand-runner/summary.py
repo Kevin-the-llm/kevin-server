@@ -18,7 +18,6 @@ else with a reminder or a plan today gets only their own.
 import datetime as dt
 import json
 import os
-import urllib.parse
 import urllib.request
 
 import addons
@@ -149,11 +148,9 @@ def own_plans(person, now):
 
 
 def _ask_calendar(person, now, secret):
-    """The events of the rest of today, as Kevin Calendar answers them."""
-    end_of_day = now.replace(hour=23, minute=59, second=59, microsecond=0)
-    query = urllib.parse.urlencode({"start": store.iso(now), "end": store.iso(end_of_day)})
+    """The person's plans for today, as Kevin Calendar answers them."""
     request = urllib.request.Request(
-        "%s/v1/service/plans?%s" % (CALENDAR_URL, query),
+        "%s/v1/service/plans?day=%s" % (CALENDAR_URL, now.date().isoformat()),
         headers={"X-MCP-Secret": secret, "X-User-Email": person})
     # The address is fixed config (env), not user input.
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected

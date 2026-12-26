@@ -174,8 +174,8 @@ class KevinCalendar(SummaryTest):
         summary.run({"alex"}, MORNING)
         self.assertIn("3 PM: Piano", self.said("alex")[0])
         request = self.requests[0]
-        self.assertTrue(request.full_url.startswith(
-            "http://calendar.invalid/v1/service/plans?start=2026-11-14T06%3A01%3A00-06%3A00"))
+        self.assertEqual(request.full_url,
+                         "http://calendar.invalid/v1/service/plans?day=2026-11-14")
         self.assertEqual(request.get_header("X-user-email"), "alex")
         self.assertEqual(request.get_header("X-mcp-secret"), "secret")
 
