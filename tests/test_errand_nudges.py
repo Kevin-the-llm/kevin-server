@@ -62,87 +62,45 @@ class Candidates(unittest.TestCase):
         self.assertEqual(d, [dt.date(2026, 11, 18), dt.date(2026, 12, 3)])
 
 
+def plan_in(minutes, title="Dentist"):
+    """An event on Kevin's calendar that starts so many minutes after NOW."""
+    return {"summary": title, "start": (NOW + dt.timedelta(minutes=minutes)).isoformat()}
+
+
 class Limits(unittest.TestCase):
     def setUp(self):
         store.init()
         with store._lock, store._db() as c:
             for t in ("activity", "told", "mutes"):
                 c.execute("DELETE FROM " + t)
-        nudges.gather = lambda now: (EVENTS, FORECAST, [], FACTS)
-        nudges.worker.personal_facts = lambda owner: []
-        nudges.TIMES = [6, 17]
+        push.QUIET_FROM, push.QUIET_TO = 22, 6
+        self.on_calendar([plan_in(60)])
+
+    def on_calendar(self, events):
+        patcher = mock.patch.object(nudges.ha, "events", lambda start, end: events)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def nudged(self, owner):
         return [a["detail"] for a in store.activity(owner) if a["what"] == "nudge"]
 
-    def test_a_person_with_their_own_place_gets_its_weather(self):
-        dry = [{"name": "Tonight", "startTime": "2026-11-14T18:00:00-06:00",
-                "temperature": 50, "probabilityOfPrecipitation": {"value": 0}}]
-        store.set_place("alex", "80202", 39.75, -104.99)
-        try:
-            nudges.run({"alex", "sam"}, NOW, forecast_of=lambda owner: dry)
-            alex, sam = " ".join(self.nudged("alex")), " ".join(self.nudged("sam"))
-            self.assertNotIn("rain", alex.lower())       # the house's rain is not his
-            self.assertIn("rain", sam.lower())           # sam has the house's weather
-        finally:
-            store.clear_place("alex")
-
-    def test_their_own_rain_is_told_even_after_the_houses(self):
-        nudges.run({"alex"}, NOW)                         # the house's rain, told
-        self.assertIn("rain", " ".join(self.nudged("alex")).lower())
-        store.set_place("alex", "80202", 39.75, -104.99)
-        try:
-            with store._lock, store._db() as c:
-                c.execute("DELETE FROM activity")
-            nudges.run({"alex"}, NOW.replace(hour=17), forecast_of=lambda o: FORECAST)
-            self.assertIn("rain", " ".join(self.nudged("alex")).lower())
-        finally:
-            store.clear_place("alex")
-
-    def test_one_planned_nudge_holds_several_things_and_nothing_twice(self):
+    def test_only_what_is_soon_is_told_and_only_once(self):
+        self.on_calendar([plan_in(60), plan_in(60 * 5, "Haircut")])
         self.assertEqual(nudges.run({"alex", "sam"}, NOW), 2)
-        said = self.nudged("alex")
-        self.assertEqual(len(said), 1)
-        self.assertEqual(len(said[0].split("\n")), nudges.SLOT_ITEMS)
-        nudges.run({"alex"}, NOW.replace(hour=17))
-        lines = [ln for t in self.nudged("alex") for ln in t.split("\n")]
-        self.assertEqual(len(lines), len(set(lines)))      # nothing repeated
+        self.assertEqual(nudges.run({"alex", "sam"}, NOW), 0)
+        self.assertEqual(len(self.nudged("alex")), 1)
+        self.assertIn("Dentist", self.nudged("alex")[0])
+        self.assertNotIn("Haircut", self.nudged("alex")[0])
 
     def test_four_a_day_at_most(self):
-        for h in range(6, 22):
-            nudges.gather = lambda now, h=h: (
-                [{"summary": "Call %d" % h,
-                  "start": now.replace(minute=30).isoformat()}], [], [], [])
-            nudges.run({"alex"}, NOW.replace(hour=h), adhoc=h not in (6, 17))
+        for number in range(6):
+            self.on_calendar([plan_in(60, "Call %d" % number)])
+            nudges.run({"alex"}, NOW)
         self.assertEqual(len(self.nudged("alex")), nudges.MAX_PER_DAY)
 
-    def test_ad_hoc_keeps_room_for_the_evening_nudge(self):
-        nudges.gather = lambda now: ([], [], [], [])
-        nudges.run({"alex"}, NOW.replace(hour=6))          # nothing to say
-        for h in range(7, 17):
-            nudges.gather = lambda now, h=h: (
-                [{"summary": "Call %d" % h,
-                  "start": now.replace(minute=30).isoformat()}], [], [], [])
-            nudges.run({"alex"}, NOW.replace(hour=h), adhoc=True)
-        self.assertEqual(len(self.nudged("alex")), 3)      # one left for 5 PM
-
-    def test_ad_hoc_sends_only_urgent_things(self):
-        nudges.run({"alex"}, NOW.replace(hour=10), adhoc=True)
-        self.assertEqual(self.nudged("alex"), [])          # dentist is tomorrow
-        nudges.gather = lambda now: ([{"summary": "Dentist",
-                                       "start": "2026-11-14T11:00:00-06:00"}],
-                                     FORECAST, [], FACTS)
-        nudges.run({"alex"}, NOW.replace(hour=10), adhoc=True)
-        self.assertEqual(len(self.nudged("alex")), 1)
-        self.assertNotIn("rain", self.nudged("alex")[0])
-
-    def test_a_personal_fact_reaches_its_owner_and_nobody_else(self):
-        nudges.gather = lambda now: ([], [], [], [])        # nothing shared
-        mine = {"alex": ["Passport renewal is due 2026-11-17."], "sam": []}
-        nudges.run({"alex", "sam"}, NOW,
-                   personal_of=lambda o, now: nudges.personal(o, now, mine[o]))
-        self.assertTrue(any("Passport" in t for t in self.nudged("alex")))
-        self.assertEqual(self.nudged("sam"), [])
+    def test_a_calendar_that_is_down_adds_nothing(self):
+        with mock.patch.object(nudges.ha, "events", side_effect=OSError):
+            self.assertEqual(nudges.run({"alex"}, NOW), 0)
 
     def test_no_nudge_is_made_in_a_persons_own_quiet_hours(self):
         store.set_quiet_hours("alex", NOW.hour, (NOW.hour + 1) % 24)
@@ -157,11 +115,9 @@ class Limits(unittest.TestCase):
             store.clear_quiet_hours("alex")
 
     def test_a_muted_word_stops_those_nudges(self):
-        store.mute("alex", "Rain")
         store.mute("alex", "dentist")
         nudges.run({"alex", "sam"}, NOW)
-        self.assertFalse(any("rain" in t.lower() or "dentist" in t.lower()
-                             for t in self.nudged("alex")))
+        self.assertEqual(self.nudged("alex"), [])
         self.assertTrue(any("Dentist" in t for t in self.nudged("sam")))
 
 
@@ -193,54 +149,27 @@ class Wording(unittest.TestCase):
 
 
 class Schedule(unittest.TestCase):
-    def test_ad_hoc_times(self):
-        nudges.TIMES = [6, 17]
-        # Another test file turns quiet hours off; this test needs them.
+    def setUp(self):
+        store.init()
+        # Another test file turns quiet hours off; these tests need them.
         push.QUIET_FROM, push.QUIET_TO = 22, 6
-        self.assertFalse(nudges.adhoc_due(NOW.replace(hour=5), None))
-        self.assertTrue(nudges.adhoc_due(NOW.replace(hour=9), None))
+
+    def test_a_pass_every_half_hour_outside_quiet_hours(self):
+        people = {"lark"}
+        self.assertFalse(nudges.due(NOW.replace(hour=5), None, people))
+        self.assertTrue(nudges.due(NOW.replace(hour=9), None, people))
         last = NOW.replace(hour=9).isoformat()
-        self.assertFalse(nudges.adhoc_due(NOW.replace(hour=9, minute=20), last))
-        self.assertTrue(nudges.adhoc_due(NOW.replace(hour=9, minute=35), last))
-        self.assertFalse(nudges.adhoc_due(NOW.replace(hour=23), last))   # quiet
+        self.assertFalse(nudges.due(NOW.replace(hour=9, minute=20), last, people))
+        self.assertTrue(nudges.due(NOW.replace(hour=9, minute=35), last, people))
+        self.assertFalse(nudges.due(NOW.replace(hour=23), last, people))
 
-    def test_a_planned_nudge_held_by_quiet_hours_comes_when_they_end(self):
-        nudges.TIMES = [6, 17]
-        push.QUIET_FROM, push.QUIET_TO = 22, 6
-        store.init()
-        with store._lock, store._db() as c:
-            c.execute("DELETE FROM activity WHERE owner='system'")
-        store.set_quiet_hours("late", 21, 7)
-        try:
-            six = NOW.replace(hour=6, minute=5)
-            self.assertEqual(nudges.planned_ready(six, {"late", "early"}), ["early"])
-            nudges.mark_planned(["early"], six)
-            seven = NOW.replace(hour=7, minute=1)
-            self.assertEqual(nudges.planned_ready(seven, {"late", "early"}), ["late"])
-            nudges.mark_planned(["late"], seven)
-            self.assertEqual(nudges.planned_ready(NOW.replace(hour=8), {"late", "early"}), [])
-        finally:
-            store.clear_quiet_hours("late")
-
-    def test_ad_hoc_runs_while_anyone_is_awake(self):
-        nudges.TIMES = [6, 17]
-        push.QUIET_FROM, push.QUIET_TO = 22, 6
-        store.init()
+    def test_it_runs_while_anyone_is_awake_but_never_at_night(self):
         store.set_quiet_hours("owl", 1, 6)                  # a short window
         try:
-            late = NOW.replace(hour=23)
-            self.assertTrue(nudges.adhoc_due(late, None, {"owl", "lark"}))
-            self.assertFalse(nudges.adhoc_due(late, None, {"lark"}))   # household hours
-            self.assertFalse(nudges.adhoc_due(NOW.replace(hour=2), None, {"owl"}))
+            self.assertTrue(nudges.due(NOW.replace(hour=23), None, {"owl", "lark"}))
+            self.assertFalse(nudges.due(NOW.replace(hour=0), None, {"owl"}))
         finally:
             store.clear_quiet_hours("owl")
-
-    def test_due_once_per_slot(self):
-        nudges.TIMES = [7, 16]
-        self.assertFalse(nudges.due(NOW.replace(hour=6), None))
-        self.assertTrue(nudges.due(NOW, None))
-        self.assertFalse(nudges.due(NOW.replace(hour=9), NOW.isoformat()))
-        self.assertTrue(nudges.due(NOW.replace(hour=16, minute=1), NOW.isoformat()))
 
 
 class ThroughLibreChat(unittest.TestCase):

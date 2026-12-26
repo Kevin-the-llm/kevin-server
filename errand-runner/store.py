@@ -145,6 +145,14 @@ def of(owner, states=(LIVE, WAITING)):
         return [_errand(r) for r in c.execute(q, (owner,) + tuple(states))]
 
 
+def people_with_reminders():
+    """Everybody who has a reminder that still has to ring."""
+    with _lock, _db() as c:
+        rows = c.execute("SELECT DISTINCT owner FROM errands "
+                         "WHERE kind='remind' AND state=?", (LIVE,)).fetchall()
+    return {row["owner"] for row in rows}
+
+
 def count_live(owner, by_kevin=False):
     """How many errands run that the person asked for, or with `by_kevin`,
     that Kevin set from what he read."""

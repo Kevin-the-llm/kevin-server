@@ -14,7 +14,7 @@ building the services themselves.
 
 | Folder | What it does | Port |
 | --- | --- | --- |
-| `errand-runner` | Errands ("tell me when..."), daily nudges, Home Assistant to-dos and calendar, quick house commands, weather, music, maps, the app finder, timers and alarms, speech in and out | 9500 (MCP), 9501 (app API) |
+| `errand-runner` | Errands ("tell me when..."), a morning summary, Home Assistant to-dos and calendar, quick house commands, weather, music, maps, the app finder, timers and alarms, speech in and out | 9500 (MCP), 9501 (app API) |
 | `home-guard` | Passes Home Assistant's own MCP tools to the chat, with the to-do tools kept for owners | 9810 |
 | `image-mcp` | Pictures, picture edits and short videos with ComfyUI | 9300 |
 | `inbox` | The one door for what Kevin reads on his own: texts, email, events and chats | 9650 |
@@ -83,11 +83,12 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `CHAT_URL` | The chat server, to check app logins and reach the nudge model |
 | `CHAT_SERVER` | `librechat` (default) or `openwebui` |
 | `NUDGE_AGENT_ID`, `NUDGE_API_KEY` | A tool-less LibreChat agent or Open WebUI model that words the nudges, and an API key. Unset means plain wording |
-| `NUDGE_HOURS` | Hours for the planned nudges, default `6,17` |
+| `SUMMARY_HOUR` | When the morning summary comes for a person without quiet hours, default `6`. Everybody else gets it when their quiet hours end |
+| `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans for today are then in the summary of each person who turned on Kevin's memory there |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list and calendar in Home Assistant |
 | `VOICE_STT`, `VOICE_TTS` | Home Assistant's speech-to-text and Piper text-to-speech entities |
-| `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in nudges |
+| `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in the morning summary |
 | `MCP_READER_SECRET` | Optional: the read-only memory copy's secret, when it has one |
 | `PUSH_TOPICS_FILE`, `PUSH_DRY_RUN` | Each person's ntfy topic. Dry run is on until set to `0` |
 | `QUIET_FROM`, `QUIET_TO` | The household's quiet hours |

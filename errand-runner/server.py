@@ -257,7 +257,7 @@ def add_event(title: str, start: str, end: str = "", ctx: Context = None) -> str
 
 @mcp.tool()
 def mute_nudges(word: str, stop: bool = True, ctx: Context = None) -> str:
-    """Stop (or allow again) the daily nudges about one thing. Use it when the
+    """Stop (or allow again) the nudges and morning lines about one thing. Use it when the
     user says "stop nudging me about X" or "stop reminding me about X". `word`
     is one or two words every such nudge contains, like "rain" or "to-do".
     Set stop=false to allow them again."""
