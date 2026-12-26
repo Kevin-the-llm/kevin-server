@@ -5,6 +5,7 @@
              finds what came of the item.
   switches   per person and app: is Kevin's memory on, and since when
   made       the memories and reminders that came of an item
+  unwanted   the texts of reminders the person did not find useful
   held       what the guard held back: when, from which app and why. No words.
 
 Every call names the owner, and nobody else's row is ever returned.
@@ -16,7 +17,9 @@ import threading
 
 DB = os.environ.get("INBOX_DB", "/data/inbox.db")
 KEEP_TEXT = dt.timedelta(days=7)
+KEEP_REMINDER = dt.timedelta(days=400)
 KEEP_HELD = dt.timedelta(days=30)
+MOST_UNWANTED = 30          # per person; the oldest goes first
 
 # unread = waits for Kevin; read = he is done with it; expired = nobody read it in a week; held = the
 # guard stopped it.
@@ -39,6 +42,12 @@ CREATE TABLE IF NOT EXISTS made (
   n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
   source TEXT NOT NULL, source_id TEXT NOT NULL, kind TEXT NOT NULL,
   ref TEXT NOT NULL, plan_day TEXT NOT NULL, plan TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reminder_texts (
+  owner TEXT NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY (owner, ref));
+CREATE TABLE IF NOT EXISTS unwanted (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS unwanted_owner ON unwanted(owner, n);
 CREATE INDEX IF NOT EXISTS made_item ON made(owner, source, source_id);
 CREATE TABLE IF NOT EXISTS held (
   n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
@@ -257,9 +266,45 @@ def reminders_on(owner, plan_day):
     return [dict(row) for row in rows]
 
 
+def remember_text(owner, reminder_id, text, now):
+    """Keep what a reminder says, for when the person finds it not useful."""
+    with _Database() as database:
+        database.execute("INSERT OR REPLACE INTO reminder_texts VALUES (?,?,?,?)",
+                         (owner, reminder_id, text, _iso(now)))
+
+
+def mark_unwanted(owner, reminder_id):
+    """The person does not want reminders like this one. False when Kevin did
+    not set it for them. Saying it twice counts once."""
+    with _Database() as database:
+        row = database.execute("SELECT text FROM reminder_texts WHERE owner=? AND ref=?",
+                               (owner, reminder_id)).fetchone()
+        if row is None:
+            return False
+        database.execute("DELETE FROM unwanted WHERE owner=? AND text=?",
+                         (owner, row["text"]))
+        database.execute("INSERT INTO unwanted(owner, text) VALUES (?,?)",
+                         (owner, row["text"]))
+        database.execute(
+            "DELETE FROM unwanted WHERE owner=? AND n NOT IN "
+            "(SELECT n FROM unwanted WHERE owner=? ORDER BY n DESC LIMIT ?)",
+            (owner, owner, MOST_UNWANTED))
+    return True
+
+
+def unwanted(owner):
+    """The texts of the reminders this person did not find useful."""
+    with _Database() as database:
+        rows = database.execute("SELECT text FROM unwanted WHERE owner=? ORDER BY n",
+                                (owner,)).fetchall()
+    return [row["text"] for row in rows]
+
+
 def forget_old(now):
-    """Drop the words nobody read within a week, and old notes on held items."""
+    """Drop the words nobody read within a week, and old notes and texts."""
     with _Database() as database:
         database.execute("UPDATE items SET text='', state=? WHERE state=? AND received_at<?",
                          (EXPIRED, UNREAD, _iso(now - KEEP_TEXT)))
         database.execute("DELETE FROM held WHERE at<?", (_iso(now - KEEP_HELD),))
+        # A reminder is at most a year ahead.
+        database.execute("DELETE FROM reminder_texts WHERE at<?", (_iso(now - KEEP_REMINDER),))

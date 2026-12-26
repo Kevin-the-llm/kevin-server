@@ -21,6 +21,8 @@ WAIT_WHEN_AWAY = 120        # after the model or a service did not answer
 MAX_MEMORIES = 60
 # Longer text is mostly a newsletter, and the model's time is shared with chats.
 MAX_READ = 6000
+# This share of a reminder's words in one the person did not want makes it alike.
+ALIKE = 0.6
 
 UNREADABLE = "Kevin's answer to it could not be checked"
 
@@ -57,7 +59,8 @@ def read(owner, item, now):
     facts, reminders = [], []
     if item["change"] != items.DELETED:
         try:
-            facts, reminders = answer_about(item, kevin.memories(owner), now)
+            facts, reminders = answer_about(item, kevin.memories(owner), now,
+                                            store.unwanted(owner))
         except answer.Nonsense:
             store.log_held(owner, item["source"], UNREADABLE, now)
     # Off, or changed again, while Kevin was reading: this answer is void.
@@ -72,10 +75,10 @@ def read(owner, item, now):
     store.mark_read(item)
 
 
-def answer_about(item, memories, now):
+def answer_about(item, memories, now, unwanted=()):
     """(facts, reminders) that passed the check. Kevin gets a second try when
     the form is wrong."""
-    system_text, user_text = _question(item, memories, now)
+    system_text, user_text = _question(item, memories, now, unwanted)
     try:
         facts, reminders = answer.parsed(kevin.ask_model(system_text, user_text))
     except answer.Nonsense:
@@ -84,7 +87,22 @@ def answer_about(item, memories, now):
     for fact in answer.good_facts(facts, item["text"][:MAX_READ]):
         if not _is_known(fact, memories):
             new_facts.append(fact)
-    return new_facts, answer.good_reminders(reminders, item)
+    wanted_reminders = []
+    for reminder in answer.good_reminders(reminders, item):
+        if not _is_unwanted(reminder["text"], unwanted):
+            wanted_reminders.append(reminder)
+    return new_facts, wanted_reminders
+
+
+def _is_unwanted(text, unwanted):
+    """True when most words of this reminder are in one that the person did
+    not find useful. Kevin is told too, but he may not listen."""
+    text_words = words.words_of(text)
+    for unwanted_text in unwanted:
+        shared = text_words & words.words_of(unwanted_text)
+        if text_words and len(shared) >= ALIKE * len(text_words):
+            return True
+    return False
 
 
 def _is_known(fact, memories):
@@ -107,7 +125,7 @@ def _says_the_same(fact, memory):
     return words.numbers_of(fact) == words.numbers_of(memory)
 
 
-def _question(item, memories, now):
+def _question(item, memories, now, unwanted):
     """(system text, user text) for the model."""
     # New each time, so an item cannot close its own frame.
     mark = secrets.token_hex(8)
@@ -118,6 +136,10 @@ def _question(item, memories, now):
     for memory in memories[:MAX_MEMORIES]:
         if guard.problem_with(memory) is None:
             lines.append("- " + memory)
+    if unwanted:
+        lines += ["", "This person did not find these reminders useful. Write none like them:"]
+        for text in unwanted:
+            lines.append("- " + text)
     lines += ["", "The item is from %s, written by %s on %s."
               % (item["source"], writer, _spoken_time(_time(item["sent_at"])))]
     if item["starts_at"]:
@@ -161,6 +183,7 @@ def _set_reminder(owner, item, reminder, now):
     if reminder_id is not None:
         store.remember_made(item, store.REMINDER, reminder_id,
                             reminder["day"].isoformat(), reminder["plan"])
+        store.remember_text(owner, reminder_id, reminder["text"], now)
 
 
 def _is_double(owner, item, reminder):

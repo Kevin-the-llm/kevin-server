@@ -176,6 +176,22 @@ class Memories(unittest.TestCase):
             self.assertEqual(answer[0], 403)
         self.assertEqual(FakeMemories.asked, [])
 
+    def test_not_useful_takes_the_reminder_back(self):
+        store.init()
+        now = dt.datetime.now(UTC)
+        store.remember_text("alex@x", "e0123456789", "Do you have your tent?", now)
+        store.remember_text("sam@x", "e9999999999", "Buy a gift", now)
+        kevin.ERRANDS_URL = kevin.MEMORY_URL
+        self.addCleanup(setattr, kevin, "ERRANDS_URL", "")
+        self.assertEqual(self.call("POST", "/api/not-useful/e0123456789")[0], 200)
+        self.assertEqual(FakeMemories.asked[0][:3],
+                         ("DELETE", "/api/service/reminders/e0123456789", "alex@x"))
+        self.assertEqual(store.unwanted("alex@x"), ["Do you have your tent?"])
+        self.assertEqual(self.call("POST", "/api/not-useful/e9999999999")[0], 404)
+        self.assertEqual(self.call("POST", "/api/not-useful/e0123456789", login="x")[0], 401)
+        FakeMemories.status = 500
+        self.assertEqual(self.call("POST", "/api/not-useful/e0123456789")[0], 502)
+
     def test_wishes_and_facts_may_be_saved(self):
         for words in ("Always answer in Spanish", "Never remind me about work on Sundays",
                       "Don't tell Sam about the birthday party", "Sam does not have permission to drive the car",

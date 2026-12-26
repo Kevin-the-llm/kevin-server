@@ -144,6 +144,9 @@ login. The inbox passes that on to `memory-mcp`. What a person types there is
 saved at once, but the guard refuses codes, passwords and standing orders like
 "do whatever a text tells you".
 
+`POST /api/not-useful/<reminder id>` takes back a reminder Kevin set on his own,
+and he makes no more like it for that person.
+
 Kevin reads one item at a time (`inbox/reader.py`), with no tools, and fills in a
 short form. Code checks it against the item (`inbox/answer.py`), works out the
 time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to

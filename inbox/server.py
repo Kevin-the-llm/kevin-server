@@ -8,6 +8,9 @@ joins by making that call, and nothing in Kevin has to change for it.
   POST /api/switches   {"source": "email", "on": false}
   GET  /api/held       what the guard held back, without its words
 
+  POST /api/not-useful/<reminder id>  take one of Kevin's own reminders back,
+                       and make no more like it
+
 The Kevin app also shows the person's memories, which memory-mcp keeps:
 
   GET    /api/memories         all of them, with those that wait for a yes
@@ -47,6 +50,7 @@ WHO_AM_I_PATHS = {"librechat": "/api/user", "openwebui": "/api/v1/auths/"}
 MAX_BODY = 256 * 1024
 MAX_ITEMS_A_DAY = 1000
 MEMORIES = "/api/memories"
+NOT_USEFUL = "/api/not-useful"
 MAX_MEMORY = 2000           # characters, the same limit as in memory-mcp
 LOGIN_SECONDS = 60          # how long a checked login is remembered
 
@@ -207,11 +211,22 @@ def write_memory(person, name, form):
     return ask_memories(kevin.write_memory, person, content)
 
 
-def memory_named_in(path):
-    """The name in /api/memories/<name>, or "" for another path."""
-    if not path.startswith(MEMORIES + "/"):
+def not_useful(person, reminder_id):
+    """POST /api/not-useful/<reminder id> -> (status, answer)."""
+    if not store.mark_unwanted(person, reminder_id):
+        return 404, {"error": "not found"}
+    try:
+        kevin.cancel_reminder(person, reminder_id)
+    except (OSError, ValueError, http.client.HTTPException):
+        return 502, {"error": "noted, but the reminder could not be taken back"}
+    return 200, {"ok": True}
+
+
+def name_after(door, path):
+    """The name in <door>/<name>, or "" for another path."""
+    if not path.startswith(door + "/"):
         return ""
-    return urllib.parse.unquote(path[len(MEMORIES + "/"):])
+    return urllib.parse.unquote(path[len(door + "/"):])
 
 
 class Api(http.server.BaseHTTPRequestHandler):
@@ -262,7 +277,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         person = person_asking(self.headers)
         if not person:
             return self._send(401, {"error": "sign in again"})
-        memory_name = memory_named_in(self.path)
+        memory_name = name_after(MEMORIES, self.path)
+        reminder_id = name_after(NOT_USEFUL, self.path)
+        if reminder_id:
+            return self._send(*not_useful(person, reminder_id))
         if self.path not in ("/api/items", "/api/switches", MEMORIES) and not memory_name:
             return self._send(404, {"error": "not found"})
         form = self._form()
@@ -280,7 +298,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         person = person_asking(self.headers)
         if not person:
             return self._send(401, {"error": "sign in again"})
-        memory_name = memory_named_in(self.path)
+        memory_name = name_after(MEMORIES, self.path)
         if not memory_name:
             return self._send(404, {"error": "not found"})
         form = self._form()
@@ -292,7 +310,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         person = person_asking(self.headers)
         if not person:
             return self._send(401, {"error": "sign in again"})
-        memory_name = memory_named_in(self.path)
+        memory_name = name_after(MEMORIES, self.path)
         if not memory_name:
             return self._send(404, {"error": "not found"})
         return self._send(*ask_memories(kevin.delete_memory, person, memory_name))
