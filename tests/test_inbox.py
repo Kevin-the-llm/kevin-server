@@ -233,6 +233,10 @@ class Doors(unittest.TestCase):
         with store._Database() as database:
             for table in ("items", "switches", "held", "arrivals"):
                 database.execute("DELETE FROM " + table)
+        now = dt.datetime.now(dt.timezone.utc)
+        for source in server.SOURCES:
+            store.set_switch("alex@x", source, True, now)
+            store.set_switch("sam@x", source, True, now)
         server._logins.clear()
         server._logins["alex-login"] = ("alex@x", time.time())
 
@@ -320,8 +324,18 @@ class Doors(unittest.TestCase):
                          [("deleted", "")])
         self.assertEqual(self.send(change="deleted"), "unchanged")
 
+    def test_everything_is_off_until_the_person_turns_it_on(self):
+        newcomer = {"X-MCP-Secret": "s3cret", "X-User-Email": "kim@x"}
+        status, switches = self.call("GET", "/api/switches", None, newcomer)
+        self.assertEqual((status, set(switches), any(switches.values())),
+                         (200, server.SOURCES, False))
+        self.assertEqual(self.send(newcomer), "off")
+        self.assertEqual(self.texts("kim@x"), [])
+        self.call("POST", "/api/switches", {"source": "text", "on": True}, newcomer)
+        self.assertEqual(self.send(newcomer), "kept")
+        self.assertEqual(self.send(newcomer, source="email"), "off")
+
     def test_only_new_things(self):
-        self.call("GET", "/api/switches")
         self.assertEqual(self.send(sent_at=in_hours(-1)), "old")
         self.assertEqual(self.send(sent_at=in_hours(0)), "kept")
 

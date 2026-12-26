@@ -2,7 +2,6 @@
 
 Each answer is one word, so that the app knows not to send the item again.
 """
-import datetime as dt
 import hashlib
 import hmac
 import json
@@ -13,18 +12,15 @@ import store
 
 KEPT = "kept"              # Kevin will read it
 UNCHANGED = "unchanged"    # it came before, exactly like this
-OFF = "off"                # the person turned Kevin's memory off for this app
+OFF = "off"                # the person has not turned Kevin's memory on for this app
 OLD = "old"                # from before the switch was on, or a past event
 HELD = "held"              # the guard stopped it
 UNKNOWN = "unknown"        # deleted, but it never came here
 
-# The very first item of an app is a few moments older than its switch.
-FIRST_ITEM_AGE = dt.timedelta(minutes=10)
-
 
 def take(owner, item, now, digest_key):
     """Check one item and store it for Kevin. Returns one of the words above."""
-    is_on, started_at = store.switch(owner, item["source"], now - FIRST_ITEM_AGE)
+    is_on, started_at = store.switch(owner, item["source"])
     if not is_on:
         return OFF
     known = store.known_digest(owner, item["source"], item["source_id"])

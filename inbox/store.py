@@ -100,15 +100,15 @@ def init():
         database.executescript(SCHEMA)
 
 
-def switch(owner, source, first_start):
-    """(is on, started at) for this person and app. The first time, the switch
-    is made: on, and started at `first_start`."""
+def switch(owner, source):
+    """(is on, started at) for this person and app. It is off, with no start,
+    until the person turns it on."""
     with _Database() as database:
-        database.execute("INSERT OR IGNORE INTO switches VALUES (?,?,1,?)",
-                         (owner, source, _iso(first_start)))
         row = database.execute(
             "SELECT is_on, started_at FROM switches WHERE owner=? AND source=?",
             (owner, source)).fetchone()
+    if row is None:
+        return False, None
     return bool(row["is_on"]), dt.datetime.fromisoformat(row["started_at"])
 
 

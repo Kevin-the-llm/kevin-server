@@ -209,8 +209,8 @@ class Reading(unittest.TestCase):
             for table in ("items", "switches", "held", "made", "reminder_texts", "unwanted"):
                 database.execute("DELETE FROM " + table)
         for source in ("text", "calendar"):
-            store.switch("alex@x", source, NOW)
-            store.switch("sam@x", source, NOW)
+            store.set_switch("alex@x", source, True, NOW)
+            store.set_switch("sam@x", source, True, NOW)
         self.kevin = FakeKevin()
         for name in ("ask_model", "memories", "add_memory", "drop_waiting_memory",
                      "quiet_hours", "add_reminder", "cancel_reminder"):
