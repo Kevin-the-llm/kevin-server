@@ -65,12 +65,12 @@ def all_memories(owner):
 
 def answer_memory(owner, name, keep):
     """The person's yes or no to a memory that waits."""
-    _call("POST", _memory_address(name), {"keep": keep}, _as(owner))
+    return _call("POST", _memory_address(name), {"keep": keep}, _as(owner))
 
 
 def delete_memory(owner, name):
     """Remove a memory for good."""
-    _call("DELETE", _memory_address(name), None, _as(owner))
+    return _call("DELETE", _memory_address(name), None, _as(owner))
 
 
 def _memory_address(name):

@@ -98,7 +98,10 @@ class FakeMemories(http.server.BaseHTTPRequestHandler):
         self.asked.append((self.command, self.path, self.headers["X-User-Email"], body))
         self.send_response(self.status)
         self.end_headers()
-        self.wfile.write(b'[{"name": "m1"}]')
+        if self.command == "GET":
+            self.wfile.write(b'[{"name": "m1"}]')
+        else:
+            self.wfile.write(b'{"ok": true}')
 
     do_GET = do_POST = do_DELETE = _answer
 
@@ -137,8 +140,9 @@ class Memories(unittest.TestCase):
         self.assertEqual(FakeMemories.asked, [("GET", "/memories", "alex@x", "")])
 
     def test_yes_and_forget_are_passed_on(self):
-        self.assertEqual(self.call("POST", "/api/memories/m1", '{"keep": true}')[0], 200)
-        self.assertEqual(self.call("DELETE", "/api/memories/m1")[0], 200)
+        self.assertEqual(self.call("POST", "/api/memories/m1", '{"keep": true}'),
+                         (200, {"ok": True}))
+        self.assertEqual(self.call("DELETE", "/api/memories/m1"), (200, {"ok": True}))
         self.assertEqual(FakeMemories.asked,
                          [("POST", "/memories/m1", "alex@x", '{"keep": true}'),
                           ("DELETE", "/memories/m1", "alex@x", "")])
