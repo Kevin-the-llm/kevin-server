@@ -192,6 +192,8 @@ def answer_memory(person, name, form):
 def write_memory(person, name, form):
     """What the person typed, as a new memory or, with a name, in place of an
     old one -> (status, answer). The guard reads it first."""
+    if person in SHARED_LOGINS:
+        return 403, {"error": "a shared login has no memory of its own"}
     if not isinstance(form, dict) or not isinstance(form.get("content"), str):
         return 400, {"error": 'send {"content": "the words to remember"}'}
     content = guard.clean(form["content"])

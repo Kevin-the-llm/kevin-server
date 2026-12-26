@@ -169,6 +169,13 @@ class Memories(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/memories", form)[0], 400)
         self.assertEqual(FakeMemories.asked, [])
 
+    def test_a_shared_login_cannot_write_one(self):
+        server._logins["tablet-login"] = ("tablet@x", time.time())
+        for method, path in (("POST", "/api/memories"), ("PUT", "/api/memories/m1")):
+            answer = self.call(method, path, '{"content": "Hi"}', login="tablet-login")
+            self.assertEqual(answer[0], 403)
+        self.assertEqual(FakeMemories.asked, [])
+
     def test_wishes_and_facts_may_be_saved(self):
         for words in ("Always answer in Spanish", "Never remind me about work on Sundays",
                       "Don't tell Sam about the birthday party", "Sam does not have permission to drive the car",
