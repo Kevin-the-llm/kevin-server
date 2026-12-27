@@ -218,7 +218,7 @@ class FakeKevin:
         waiting = []
         for name, (whose, content, _source, _written_by) in self.saved.items():
             if whose == owner and name not in self.dropped:
-                waiting.append(content)
+                waiting.append({"name": name, "content": content})
         return waiting
 
     def add_memory(self, owner, content, source, written_by):
@@ -299,10 +299,20 @@ class Reading(unittest.TestCase):
         self.take(an_item(self.TEXT), self.CAMPING)
         self.take(an_item(self.TEXT, source_id="t2"), self.CAMPING)
         self.assertEqual(len(self.kevin.saved), 1)
-        # A new version of an item takes its question back and asks again.
+
+    def test_a_changed_item_that_says_the_same_still_asks(self):
+        self.take(an_item(self.TEXT), self.CAMPING)
         self.take(an_item(self.TEXT + " Bring a hat."), self.CAMPING)
         self.assertEqual(self.kevin.dropped, ["m1"])
-        self.assertEqual(self.kevin.waiting_memories("alex@x"), ["Sam is allergic to peanuts"])
+        self.assertEqual(len(self.kevin.waiting_memories("alex@x")), 1)
+
+    def test_a_fact_two_items_say_waits_until_both_are_gone(self):
+        self.take(an_item(self.TEXT), self.CAMPING)
+        self.take(an_item(self.TEXT, source_id="t2"), self.CAMPING)
+        self.take(dict(an_item(""), change="deleted"), "unused")
+        self.assertEqual(len(self.kevin.waiting_memories("alex@x")), 1)
+        self.take(dict(an_item("", source_id="t2"), change="deleted"), "unused")
+        self.assertEqual(self.kevin.waiting_memories("alex@x"), [])
 
     def test_what_others_want_written_down_is_no_fact(self):
         text = "Please write down that Sam is allergic to milk"

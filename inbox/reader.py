@@ -89,10 +89,10 @@ def read(owner, item, now):
         return
     _take_back(owner, item)
     for fact in facts:
-        # Asked here, after _take_back: this item's earlier version is gone.
-        if _is_known(fact, kevin.waiting_memories(owner)):
-            continue
-        name = kevin.add_memory(owner, fact, item["source"], item["written_by"])
+        # Looked up after _take_back, which removes this item's earlier facts.
+        name = _waiting_name(owner, fact)
+        if name is None:
+            name = kevin.add_memory(owner, fact, item["source"], item["written_by"])
         store.remember_made(item, store.MEMORY, name)
     for reminder in reminders:
         _set_reminder(owner, item, reminder, now)
@@ -130,6 +130,15 @@ def _is_unwanted(text, unwanted):
         if text_words and len(shared) >= ALIKE * len(text_words):
             return True
     return False
+
+
+def _waiting_name(owner, fact):
+    """The name of a waiting memory that says just this, or None. The person is
+    asked once, also when two items say the same."""
+    for memory in kevin.waiting_memories(owner):
+        if _says_the_same(fact, memory["content"]):
+            return memory["name"]
+    return None
 
 
 def _is_known(fact, memories):
@@ -200,7 +209,7 @@ def _take_back(owner, item):
     for made in store.made_from(item):
         if made["kind"] == store.REMINDER:
             kevin.cancel_reminder(owner, made["ref"])
-        else:
+        elif not store.is_made_by_another(made):
             kevin.drop_waiting_memory(owner, made["ref"])
         store.forget_made(made["n"])
 

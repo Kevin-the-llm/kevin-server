@@ -251,6 +251,15 @@ def made_from(item):
     return [dict(row) for row in rows]
 
 
+def is_made_by_another(made):
+    """True when another row of `made` leads to the same memory or reminder."""
+    with _Database() as database:
+        row = database.execute(
+            "SELECT 1 FROM made WHERE owner=? AND kind=? AND ref=? AND n<>?",
+            (made["owner"], made["kind"], made["ref"], made["n"])).fetchone()
+    return row is not None
+
+
 def forget_made(n):
     """Drop one row of `made`, once the thing itself is gone."""
     with _Database() as database:

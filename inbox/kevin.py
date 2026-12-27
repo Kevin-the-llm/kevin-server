@@ -51,21 +51,17 @@ def ask_model(system_text, user_text):
 
 def memories(owner):
     """What this person's memories say, without those that wait for a yes."""
-    return _contents_in_state(owner, "saved")
+    return [memory["content"] for memory in _memories_in_state(owner, "saved")]
 
 
 def waiting_memories(owner):
-    """What the memories say that wait for this person's yes."""
-    return _contents_in_state(owner, "waiting")
+    """The memories that wait for this person's yes, with "name" and "content"."""
+    return _memories_in_state(owner, "waiting")
 
 
-def _contents_in_state(owner, state):
-    """The words of this person's memories in one state."""
-    contents = []
-    for memory in all_memories(owner):
-        if memory["state"] == state:
-            contents.append(memory["content"])
-    return contents
+def _memories_in_state(owner, state):
+    """This person's memories in one state."""
+    return [memory for memory in all_memories(owner) if memory["state"] == state]
 
 
 def all_memories(owner):
