@@ -91,6 +91,12 @@ class Waiting(unittest.TestCase):
         self.assertIn("Tuesdays", listed)
         self.assertNotIn("somebody else's words", listed)
 
+    def test_what_a_service_found_can_wait_too(self):
+        fact = self.add(source="chat", written_by="person", waits=True)
+        self.assertEqual(fact["state"], "waiting")
+        # A service cannot skip the yes for somebody else's words.
+        self.assertEqual(self.add(waits=False)["state"], "waiting")
+
     def test_nobody_else_sees_answers_or_deletes_it(self):
         name = self.add()["name"]
         self.assertEqual(self.ask(self.server.handle_facts, ALEX), (200, []))
@@ -137,7 +143,7 @@ class Waiting(unittest.TestCase):
     def test_a_wrong_form_is_refused(self):
         wrong_changes = ({"content": ""}, {"content": 5}, {"content": "x" * 2001},
                          {"source": "Text\nowner: household"}, {"source": None},
-                         {"written_by": "nobody"})
+                         {"written_by": "nobody"}, {"waits": "no"})
         for changes in wrong_changes:
             form = {**OTHERS_FACT, **changes}
             self.assertEqual(self.ask(self.server.handle_facts, SAM, "POST", form)[0], 400, changes)

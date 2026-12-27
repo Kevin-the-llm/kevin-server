@@ -14,8 +14,8 @@ pool everyone sees; anything else is one person's own and is shown only to
 them. The chat server says who is asking (see "who is asking" below), so the
 model can only choose between "mine" and "household".
 
-WHOSE WORDS ARE THESE? A fact from what other people wrote (a text, an email)
-is waiting until its owner says yes. The chat model never sees a waiting fact.
+WHOSE WORDS ARE THESE? A fact Kevin found on his own, or one from what other
+people wrote (a text, an email), is waiting until its owner says yes. The chat model never sees a waiting fact.
 The doors for that (/memories) are for Kevin's other services, not the model.
 """
 import hmac
@@ -539,15 +539,22 @@ def _checked_fact(form) -> dict:
     written_by = form.get("written_by")
     if written_by not in (PERSON, OTHERS):
         raise BadRequest("'written_by' must be person or others")
-    return {"content": content, "source": source, "written_by": written_by}
+    waits = form.get("waits", False)
+    if not isinstance(waits, bool):
+        raise BadRequest("'waits' must be true or false")
+    # Somebody else's words always wait, whatever the service says.
+    if written_by == OTHERS:
+        waits = True
+    return {"content": content, "source": source, "written_by": written_by,
+            "waits": waits}
 
 
 def add_fact(caller: str, form) -> dict:
-    """Keep a fact that a service found for `caller`, always as their own. One
-    in somebody else's words waits for the owner's yes."""
+    """Keep a fact that a service found for `caller`, always as their own. It
+    can wait for the owner's yes."""
     fact = _checked_fact(form)
     state = SAVED
-    if fact["written_by"] == OTHERS:
+    if fact["waits"]:
         state = WAITING
     # The random end keeps it from landing on a memory that is already there.
     slug = "%s-%s" % (_slug(fact["content"])[:50].strip("-"), secrets.token_hex(4))

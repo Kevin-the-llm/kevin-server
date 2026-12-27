@@ -59,14 +59,32 @@ def dictates(item_text):
     return _DICTATES.search(item_text) is not None
 
 
-def good_facts(facts, item_text):
-    """The facts that the item itself bears out."""
-    good = []
-    for fact in facts[:MAX_FACTS]:
-        line = _safe_line(fact, MAX_FACT)
-        if line and _is_from(line, item_text):
-            good.append(line)
-    return good
+def important_facts(facts, item):
+    """The facts worth asking the person about, each as one sentence. The
+    others are dropped, and nobody hears of them."""
+    important = []
+    for form in facts:
+        # Only a clear yes counts: a needless question is worse than none.
+        if not isinstance(form, dict) or form.get("important") is not True:
+            continue
+        sentence = _fact_sentence(form, item)
+        if sentence:
+            important.append(sentence)
+    return important[:MAX_FACTS]
+
+
+def _fact_sentence(form, item):
+    """The fact with the date of its appointment, or "" when the item does not
+    bear it out."""
+    text = _safe_line(form.get("text"), MAX_FACT)
+    if not text or not _is_from(text, item["text"]):
+        return ""
+    if not form.get("day"):
+        return text
+    day, clock = _plan_time(form, item)
+    if day is None:
+        return ""
+    return "%s (%s)" % (text.rstrip(" ."), timing.full_date(day, clock))
 
 
 def good_reminders(reminders, item):

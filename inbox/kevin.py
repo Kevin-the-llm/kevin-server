@@ -51,11 +51,21 @@ def ask_model(system_text, user_text):
 
 def memories(owner):
     """What this person's memories say, without those that wait for a yes."""
-    saved = []
-    for memory in _call("GET", MEMORY_URL + "/memories", None, _as(owner)):
-        if memory["state"] == "saved":
-            saved.append(memory["content"])
-    return saved
+    return _contents_in_state(owner, "saved")
+
+
+def waiting_memories(owner):
+    """What the memories say that wait for this person's yes."""
+    return _contents_in_state(owner, "waiting")
+
+
+def _contents_in_state(owner, state):
+    """The words of this person's memories in one state."""
+    contents = []
+    for memory in all_memories(owner):
+        if memory["state"] == state:
+            contents.append(memory["content"])
+    return contents
 
 
 def all_memories(owner):
@@ -91,8 +101,9 @@ def _memory_address(name):
 
 
 def add_memory(owner, content, source, written_by):
-    """Keep a fact -> its name. Somebody else's words wait for a yes."""
-    form = {"content": content, "source": source, "written_by": written_by}
+    """Ask the person about a fact Kevin found -> its name. It waits for a yes."""
+    form = {"content": content, "source": source, "written_by": written_by,
+            "waits": True}
     return _call("POST", MEMORY_URL + "/memories", form, _as(owner))["name"]
 
 

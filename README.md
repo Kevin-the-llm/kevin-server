@@ -154,6 +154,12 @@ short form. Code checks it against the item (`inbox/answer.py`), works out the
 time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to
 `errand-runner`. Without all of the reader's settings, items only wait.
 
+Kevin also judges if a fact is important enough to keep, like a vet appointment
+or an allergy. An important one waits in `memory-mcp` until the person says yes,
+also when it comes from their own words. The rest, like an order of patio
+furniture, is dropped, and nobody is asked. "Remember that..." in a chat does not
+come through here and is saved at once.
+
 `inbox/try_reader.py` tries made-up items, hostile ones too, on the real model and
 saves nothing. Run it before an app is turned on, and after the model changes.
 
@@ -174,12 +180,13 @@ Kevin's other services use two doors here, with the same two headers as the chat
 server (`X-MCP-Secret`, `X-User-Email`):
 
 - `/memories`: GET lists a person's memories. POST adds one, with `content`,
-  `source` and `written_by` (`person` or `others`).
+  `source` and `written_by` (`person` or `others`). With `"waits": true` it waits
+  for the person's yes.
 - `/memories/{name}`: POST `{"keep": true or false}` answers a waiting memory,
   PUT `{"content": "..."}` changes one, and DELETE removes one.
 
-A memory in somebody else's words waits for the person's yes, and the chat model
-does not see it before that.
+A memory in somebody else's words always waits. The chat model does not see a
+waiting memory.
 
 | Variable | Meaning |
 | --- | --- |
