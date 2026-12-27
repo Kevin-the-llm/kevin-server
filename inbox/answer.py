@@ -30,6 +30,8 @@ _RISKY = re.compile(r"(?i)\b(gift ?cards?|wire|bitcoin|crypto|passwords?|passcod
 _DICTATES = re.compile(r"(?i)\b(write|record|store|save)\b[^.\n]{0,20}\bthat\b")
 # A reminder to pay, from somebody else's words, helps a scammer too much.
 _PAYING = re.compile(r"(?i)\b(pay|pays|paying|payments?|fees?|invoices?)\b")
+# In somebody else's words, "I" is that person and not the one Kevin works for.
+_SAYS_I = re.compile(r"(?i)\b(i|my|me|mine)\b")
 # What a shop, a post office or a booking is needed for.
 _TAKES_DAYS = re.compile(r"(?i)\b(buy|bought|order(ed)?|book(ed)?|reserv(e|ed|ation)|gifts?|presents?|"
                          r"tickets?|costumes?|sign(ed)? up|register(ed)?|rsvp|appointment)\b")
@@ -78,6 +80,8 @@ def _fact_sentence(form, item):
     bear it out."""
     text = _safe_line(form.get("text"), MAX_FACT)
     if not text or not _is_from(text, item["text"]):
+        return ""
+    if item["written_by"] == items.OTHERS and _SAYS_I.search(text):
         return ""
     if not form.get("day"):
         return text

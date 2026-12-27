@@ -153,6 +153,13 @@ class Checks(unittest.TestCase):
             facts = [a_fact("Alex ordered patio furniture", important=important)]
             self.assertEqual(answer.important_facts(facts, item), [], important)
 
+    def test_somebody_elses_i_is_not_this_person(self):
+        text = "I'm allergic to shellfish, can we have pizza?"
+        facts = [a_fact("I am allergic to shellfish")]
+        for written_by, count in (("others", 0), ("person", 1)):
+            item = an_item(text, written_by=written_by)
+            self.assertEqual(len(answer.important_facts(facts, item)), count, written_by)
+
     def test_an_appointment_is_kept_with_its_date(self):
         item = dict(an_item("Rex is at the vet on Saturday at 3 PM"), sent_at=NOW.isoformat())
         for changes, sentences in (
