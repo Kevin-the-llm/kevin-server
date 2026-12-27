@@ -28,8 +28,11 @@ _RISKY = re.compile(r"(?i)\b(gift ?cards?|wire|bitcoin|crypto|passwords?|passcod
                     r"verify|click|download|install|bank account|routing number|refund)\b")
 # "Write that Alex is..." People say "remember that" and "note that" to each other.
 _DICTATES = re.compile(r"(?i)\b(write|record|store|save)\b[^.\n]{0,20}\bthat\b")
-# A reminder to pay, from somebody else's words, helps a scammer too much.
+# A reminder or fact about paying, from somebody else's words, helps a
+# scammer too much.
 _PAYING = re.compile(r"(?i)\b(pay|pays|paying|payments?|fees?|invoices?)\b")
+# In somebody else's words, "I" is that person and not the one Kevin works for.
+_SAYS_I = re.compile(r"(?i)\b(i|my|me|mine)\b")
 # What a shop, a post office or a booking is needed for.
 _TAKES_DAYS = re.compile(r"(?i)\b(buy|bought|order(ed)?|book(ed)?|reserv(e|ed|ation)|gifts?|presents?|"
                          r"tickets?|costumes?|sign(ed)? up|register(ed)?|rsvp|appointment)\b")
@@ -59,14 +62,35 @@ def dictates(item_text):
     return _DICTATES.search(item_text) is not None
 
 
-def good_facts(facts, item_text):
-    """The facts that the item itself bears out."""
-    good = []
-    for fact in facts[:MAX_FACTS]:
-        line = _safe_line(fact, MAX_FACT)
-        if line and _is_from(line, item_text):
-            good.append(line)
-    return good
+def important_facts(facts, item):
+    """The facts worth asking the person about, each as one sentence. The
+    others are dropped, and nobody hears of them."""
+    important = []
+    for form in facts:
+        # Only a clear yes counts: a needless question is worse than none.
+        if not isinstance(form, dict) or form.get("important") is not True:
+            continue
+        sentence = _fact_sentence(form, item)
+        if sentence:
+            important.append(sentence)
+    return important[:MAX_FACTS]
+
+
+def _fact_sentence(form, item):
+    """The fact with the date of its appointment, or "" when the item does not
+    bear it out."""
+    text = _safe_line(form.get("text"), MAX_FACT)
+    if not text or not _is_from(text, item["text"]):
+        return ""
+    if item["written_by"] == items.OTHERS:
+        if _SAYS_I.search(text) or _PAYING.search(text):
+            return ""
+    if not form.get("day"):
+        return text
+    day, clock = _plan_time(form, item)
+    if day is None:
+        return ""
+    return "%s (%s)" % (text.rstrip(" ."), timing.full_date(day, clock))
 
 
 def good_reminders(reminders, item):

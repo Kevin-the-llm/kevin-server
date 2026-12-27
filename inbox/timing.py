@@ -83,6 +83,15 @@ def sentence(plan, day, clock, rings_at, text):
     return "%s is at %s %s. %s" % (plan, _spoken(clock), day_name, text)
 
 
+def full_date(day, clock):
+    """Like "Tuesday, January 12, 2027, 3 PM". With the year, because a memory
+    is read long after it was made."""
+    date = "%s %d, %d" % (day.strftime("%A, %B"), day.day, day.year)
+    if clock is None:
+        return date
+    return "%s, %s" % (date, _spoken(clock))
+
+
 def _spoken(clock):
     """16:00 -> "4 PM", 16:30 -> "4:30 PM"."""
     half = "AM"
