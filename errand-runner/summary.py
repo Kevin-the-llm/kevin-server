@@ -13,7 +13,8 @@ change what the summary says.
 
 Who gets what: the errand owners also get the household's things (Kevin's own
 calendar and to-do list, dated household memories, the add-ons). Everybody
-else with a reminder or a plan today gets only their own.
+else with a reminder or a plan today gets only their own. With Kevin Tasks, each
+person gets their own to-dos of today and the late ones in place of that list.
 """
 import datetime as dt
 import json
@@ -27,6 +28,7 @@ import nudges
 import push
 import reminders
 import store
+import tasks
 import worker
 
 # How late a summary may still come, for example after a restart.
@@ -90,7 +92,8 @@ def household(now):
     found = [plan(event.get("summary"), event.get("start"), now)
              for event in _safely(lambda: ha.events(now, end_of_day))]
     found = [candidate for candidate in found if candidate]
-    found += nudges.candidates(now, [], [], _safely(ha.todos),
+    todos = [] if tasks.is_on() else _safely(ha.todos)
+    found += nudges.candidates(now, [], [], todos,
                                _safely(worker.household_facts))
     return found + addons.nudge_candidates(now, None)
 
@@ -99,6 +102,7 @@ def write(person, now, shared):
     """This person's summary, or "" when there is nothing to say."""
     plans = [candidate for candidate in shared if "start" in candidate]
     plans += own_plans(person, now) + own_reminders(person, now)
+    plans += own_tasks(person, now)
     plans.sort(key=lambda candidate: candidate["start"])
     coming = [candidate for candidate in shared if "start" not in candidate]
     coming += nudges.candidates(now, [], [], [],
@@ -165,6 +169,26 @@ def _ask_calendar(person, now, secret):
     if not isinstance(plans, list):
         return []
     return [answer for answer in plans if isinstance(answer, dict)]
+
+
+def own_tasks(person, now):
+    """Today's to-dos in this person's Kevin Tasks, and the late ones on one line."""
+    if not tasks.is_on():
+        return []
+    start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    found = []
+    late = _safely(lambda: tasks.list_late(person))
+    if late:
+        titles = ", ".join(_one_line(task["title"]) for task in late)
+        found.append({"start": start_of_day, "text": "Late: %s" % _one_line(titles)})
+    for task in _safely(lambda: tasks.list_open(person, now.date())):
+        starts_at, when = start_of_day, "To do today"
+        if task["time"]:
+            hour, minute = task["time"].split(":")
+            starts_at = start_of_day.replace(hour=int(hour), minute=int(minute))
+            when = clock_words(starts_at)
+        found.append({"start": starts_at, "text": "%s: %s" % (when, _one_line(task["title"]))})
+    return found
 
 
 def own_reminders(person, now):
