@@ -96,8 +96,9 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `CALENDAR_ACTION_PEOPLE` | Comma-separated email addresses of the people whose calendar Kevin may change, through the Kevin app. Their phones need an app that knows proposals. Empty means nobody, and an owner's events go to Kevin's own calendar in Home Assistant |
 | `MAIL_ACTION_PEOPLE` | Comma-separated email addresses of the people Kevin may write emails for. Nothing is sent before their tap in the Kevin app, which must know these emails. Empty means nobody |
 | `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans for today are then in the summary of each person who turned on Kevin's memory there |
+| `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, and the morning summary has those of today |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
-| `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list and calendar in Home Assistant |
+| `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list (without `TASKS_URL`) and calendar in Home Assistant |
 | `VOICE_STT`, `VOICE_TTS` | Home Assistant's speech-to-text and Piper text-to-speech entities |
 | `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in the morning summary |
 | `MCP_READER_SECRET` | Optional: the read-only memory copy's secret, when it has one |

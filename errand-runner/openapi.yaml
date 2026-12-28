@@ -430,7 +430,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Ok"}
         "404": {description: Not this person's row, or not a row that can be undone.}
-        "502": {description: Home Assistant did not answer.}
+        "502": {description: Home Assistant or Kevin Tasks did not answer.}
   /api/place:
     get:
       summary: This person's own weather place (a ZIP code), or the house's.
