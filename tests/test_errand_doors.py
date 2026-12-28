@@ -135,6 +135,48 @@ class ReminderTools(unittest.TestCase):
         self.assertEqual(self.remind(self.asked_by("")), server.NOT_FOR_YOU)
 
 
+class AddEvent(unittest.TestCase):
+    """Whose calendar the add_event tool writes to, and who may ask."""
+
+    def setUp(self):
+        server.store.init()
+        with server.store._lock, server.store._db() as c:
+            c.execute("DELETE FROM proposals")
+        self.replace(server, "TRUSTED_SECRET", "s3cret")
+        self.replace(server.proposals, "CALENDAR_PEOPLE", frozenset({"kid@x"}))
+        self.home_assistant_events = []
+        self.replace(server.ha, "add_event",
+                     lambda title, start, end: self.home_assistant_events.append(title))
+        self.start = (server.store.now() + dt.timedelta(days=3)).strftime("%Y-%m-%dT15:00")
+
+    def replace(self, owner, name, value):
+        self.addCleanup(setattr, owner, name, getattr(owner, name))
+        setattr(owner, name, value)
+
+    def ask(self, email, secret="s3cret", start=None):
+        headers = {"X-MCP-Secret": secret, "X-User-Email": email}
+        return server.add_event("Dentist", start or self.start,
+                                ctx=types.SimpleNamespace(headers=headers))
+
+    def test_a_listed_person_gets_a_proposal_also_when_not_an_owner(self):
+        form = json.loads(self.ask("kid@x").splitlines()[0])
+        waiting = server.store.open_proposals("kid@x")
+        self.assertEqual([proposal["id"] for proposal in waiting], [form["id"]])
+        self.assertEqual(self.home_assistant_events, [])
+
+    def test_an_owner_who_is_not_listed_keeps_kevins_own_calendar(self):
+        self.assertIn("Added to Kevin's calendar", self.ask("owner.one@x"))
+        self.assertEqual(self.home_assistant_events, ["Dentist"])
+        self.assertTrue(self.ask("owner.one@x", start=self.start[:10]).startswith("Not added."))
+        self.assertEqual(server.store.open_proposals("owner.one@x"), [])
+
+    def test_nobody_else_can_ask(self):
+        self.assertEqual(self.ask("guest@x"), server.NOT_FOR_YOU)
+        self.assertEqual(self.ask("kid@x", secret="guess"), server.NOT_PROVEN)
+        self.assertEqual(server.store.open_proposals("kid@x"), [])
+        self.assertEqual(self.home_assistant_events, [])
+
+
 class Routes(unittest.TestCase):
     """Each door, over real HTTP, with a guest login and an owner login."""
 
@@ -331,6 +373,25 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/api/reminders/" + own, "t-guest")[0], 200)
         self.assertEqual(server.store.get(own)["state"], server.store.CANCELLED)
         self.assertEqual(self.call("DELETE", "/api/reminders/" + own, "nobody")[0], 401)
+
+    def test_any_account_answers_only_its_own_proposal(self):
+        self.addCleanup(server._logins.pop, "t-kid", None)
+        server._logins["t-kid"] = ("kid@x", time.time())
+        expires = server.store.now() + dt.timedelta(hours=1)
+        proposal_id = server.store.add_proposal("kid@x", "event_add", {"title": "Vet"}, expires)
+        path = "/api/proposals/" + proposal_id
+
+        code, raw = self.call("GET", "/api/proposals", "t-kid")
+        self.assertEqual((code, json.loads(raw)[0]["content"]), (200, {"title": "Vet"}))
+        self.assertEqual(self.call("GET", path, "t-owner")[0], 404)
+        self.assertEqual(self.call("POST", path, "t-owner", b'{"state": "doing"}')[0], 404)
+        self.assertEqual(self.call("GET", path, "t-nobody")[0], 401)
+
+        self.assertEqual(self.call("POST", path, "t-kid", b"not json")[0], 409)
+        too_long = str(server.MAX_PROPOSAL_BODY + 1)
+        self.assertEqual(self.call("POST", path, "t-kid", length=too_long)[0], 413)
+        code, raw = self.call("POST", path, "t-kid", b'{"state": "doing"}')
+        self.assertEqual((code, json.loads(raw)["state"]), (200, "doing"))
 
     def test_wrong_quiet_hours_are_refused(self):
         for body in (b'{"from": 24, "to": 7}', b'{"from": -1, "to": 7}', b'{"from": "22", "to": 7}',

@@ -14,6 +14,7 @@ import os
 import secrets
 import sqlite3
 import threading
+import uuid
 
 DB = os.environ.get("ERRAND_DB", "/data/errands.db")
 _lock = threading.Lock()
@@ -46,6 +47,11 @@ CREATE TABLE IF NOT EXISTS quiet (
   owner TEXT PRIMARY KEY, from_hour INTEGER NOT NULL, to_hour INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_choice (
   account TEXT PRIMARY KEY, voice TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL,
+  content TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL,
+  changed TEXT NOT NULL, expires TEXT NOT NULL, result TEXT);
+CREATE INDEX IF NOT EXISTS proposals_owner ON proposals(owner, state);
 CREATE TABLE IF NOT EXISTS places (
   owner TEXT PRIMARY KEY, zip TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
 """
@@ -78,7 +84,7 @@ def init():
 
 
 OWNER_TABLES = ("errands", "approvals", "sites", "activity", "told", "mutes",
-                "quiet", "places")
+                "quiet", "places", "proposals")
 
 
 def move_owner_keys(moves):
@@ -385,3 +391,62 @@ def last_of(what, detail=None):
             row = c.execute("SELECT at FROM activity WHERE what=? AND detail=? "
                             "ORDER BY n DESC LIMIT 1", (what, detail)).fetchone()
     return row["at"] if row else None
+
+
+# --- proposals (proposals.py) --------------------------------------------------
+
+PROPOSAL_OPEN = "open"
+PROPOSAL_DAYS_KEPT = 30
+
+
+def add_proposal(owner, kind, content, expires):
+    """Keeps one thing Kevin wants to do. The id is a uuid, because the app
+    uses it as the id of the new event and as the key of a send."""
+    proposal_id = str(uuid.uuid4())
+    t = iso(now())
+    with _lock, _db() as c:
+        c.execute("DELETE FROM proposals WHERE created < ?",
+                  (iso(now() - dt.timedelta(days=PROPOSAL_DAYS_KEPT)),))
+        c.execute("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,NULL)",
+                  (proposal_id, owner, kind, json.dumps(content), PROPOSAL_OPEN,
+                   t, t, iso(expires)))
+    return proposal_id
+
+
+def _proposal(row):
+    found = dict(row)
+    found["content"] = json.loads(found["content"])
+    found["result"] = json.loads(found["result"]) if found["result"] else None
+    is_over = dt.datetime.fromisoformat(found["expires"]) <= now()
+    if found["state"] == PROPOSAL_OPEN and is_over:
+        found["state"] = "expired"
+    return found
+
+
+def proposal(owner, proposal_id):
+    with _lock, _db() as c:
+        row = c.execute("SELECT * FROM proposals WHERE id=? AND owner=?",
+                        (proposal_id, owner)).fetchone()
+    return _proposal(row) if row else None
+
+
+def open_proposals(owner):
+    """What still waits for this person, oldest first."""
+    with _lock, _db() as c:
+        rows = c.execute("SELECT * FROM proposals WHERE owner=? AND state=? "
+                         "ORDER BY created", (owner, PROPOSAL_OPEN)).fetchall()
+    found = [_proposal(row) for row in rows]
+    return [p for p in found if p["state"] == PROPOSAL_OPEN]
+
+
+def move_proposal(owner, seen, state, result=None):
+    """Changes the state, unless it changed since `seen` was read. -> True when
+    it did. Without a result, the old one stays."""
+    kept = seen["result"] if result is None else result
+    with _lock, _db() as c:
+        cursor = c.execute(
+            "UPDATE proposals SET state=?, changed=?, result=? "
+            "WHERE id=? AND owner=? AND state=? AND changed=?",
+            (state, now().isoformat(), json.dumps(kept) if kept else None,
+             seen["id"], owner, seen["state"], seen["changed"]))
+    return cursor.rowcount == 1
