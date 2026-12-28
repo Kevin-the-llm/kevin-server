@@ -177,17 +177,31 @@ def own_tasks(person, now):
         return []
     start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     found = []
-    late = _safely(lambda: tasks.list_late(person))
+    late = _readable_tasks(lambda: tasks.list_late(person), start_of_day)
     if late:
-        titles = ", ".join(_one_line(task["title"]) for task in late)
+        titles = ", ".join(title for title, _starts_at in late)
         found.append({"start": start_of_day, "text": "Late: %s" % _one_line(titles)})
-    for task in _safely(lambda: tasks.list_open(person, now.date())):
-        starts_at, when = start_of_day, "To do today"
-        if task["time"]:
-            hour, minute = task["time"].split(":")
-            starts_at = start_of_day.replace(hour=int(hour), minute=int(minute))
-            when = clock_words(starts_at)
-        found.append({"start": starts_at, "text": "%s: %s" % (when, _one_line(task["title"]))})
+    for title, starts_at in _readable_tasks(lambda: tasks.list_open(person, now.date()),
+                                            start_of_day):
+        when = "To do today" if starts_at is None else clock_words(starts_at)
+        found.append({"start": starts_at or start_of_day, "text": "%s: %s" % (when, title)})
+    return found
+
+
+def _readable_tasks(read, start_of_day):
+    """(title, start) of each task. The start is None for one without a time.
+    An odd task is left out, so that it can't cost the person the whole summary."""
+    found = []
+    for task in _safely(read):
+        try:
+            title = _one_line(task["title"])
+            starts_at = None
+            if task["time"]:
+                time = dt.time.fromisoformat(task["time"])
+                starts_at = start_of_day.replace(hour=time.hour, minute=time.minute)
+        except (KeyError, TypeError, ValueError):
+            continue
+        found.append((title, starts_at))
     return found
 
 

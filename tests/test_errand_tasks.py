@@ -174,6 +174,14 @@ class Summary(TasksTest):
         lines = [found["text"] for found in summary.own_tasks("alex@x", MORNING)]
         self.assertEqual(lines, ["Late: Pay, Form", "To do today: Milk", "3:30 PM: Call"])
 
+    def test_an_odd_task_is_left_out_alone(self):
+        without_title = {"time": None}
+        self.answers["GET", "?late=true"] = {"tasks": ["odd", without_title]}
+        self.answers["GET", "?from=2026-11-14&to=2026-11-14"] = {
+            "tasks": [make_task("Odd", time="soon"), make_task("Call", time="15:30:00")]}
+        lines = [found["text"] for found in summary.own_tasks("alex@x", MORNING)]
+        self.assertEqual(lines, ["3:30 PM: Call"])
+
     def test_kevins_own_list_is_left_out(self):
         todos = mock.Mock(return_value=["a", "b", "c", "d", "e"])
         self.patch(summary.ha, "todos", todos)
