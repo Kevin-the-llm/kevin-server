@@ -69,6 +69,27 @@ def read_time(text, name):
     return text[:16], is_whole_day
 
 
+def read_day(text, name):
+    """"2027-01-05" -> that text, or None when it was left out."""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    day, is_whole_day = read_time(text, name)
+    if not is_whole_day:
+        raise Refused("%s must look like 2027-01-05." % name)
+    return day
+
+
+def read_clock(text, name):
+    """"15:00" -> that text, or None when it was left out."""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text):
+        raise Refused("%s must look like 15:00." % name)
+    return text
+
+
 def check_new_event(title, start, end, location):
     """The content of an event_add, or Refused. For a whole day, `end` is the
     last day, as people say it."""
@@ -97,6 +118,27 @@ def check_when(start, is_whole_day):
         raise Refused("That time is in the past.")
     if begins > now + dt.timedelta(days=MAX_DAYS_AHEAD):
         raise Refused("That is more than two years away.")
+
+
+def check_which_event(title, day):
+    """The words that name an event, and its day when it is known. The app
+    looks it up, because no server here can read a person's calendar."""
+    title = clean_line(title, MAX_TITLE)
+    if not title:
+        raise Refused("The title is empty.")
+    return {"title": title, "day": read_day(day, "day")}
+
+
+def check_move(title, day, new_day, new_time):
+    """The content of an event_move, or Refused."""
+    content = check_which_event(title, day)
+    content["new_day"] = read_day(new_day, "new_day")
+    content["new_time"] = read_clock(new_time, "new_time")
+    if not content["new_day"] and not content["new_time"]:
+        raise Refused("There is no new day and no new time.")
+    if content["new_day"]:
+        check_when(content["new_day"], is_whole_day=True)
+    return content
 
 
 def expires_at(content):
@@ -128,6 +170,34 @@ def add_event(who, title, start, end="", location=""):
         return propose(who, "event_add", content, words)
     except Refused as x:
         return "Not added. %s" % x
+
+
+def move_event(who, title, day="", new_day="", new_time=""):
+    """The answer of the move_event tool, or a refusal that starts with "Not"."""
+    try:
+        content = check_move(title, day, new_day, new_time)
+        return propose(who, "event_move", content, looks_for(content, "moves"))
+    except Refused as x:
+        return "Not moved. %s" % x
+
+
+def delete_event(who, title, day=""):
+    """The answer of the delete_event tool, or a refusal that starts with
+    "Not"."""
+    try:
+        content = check_which_event(title, day)
+        return propose(who, "event_delete", content, looks_for(content, "deletes"))
+    except Refused as x:
+        return "Not deleted. %s" % x
+
+
+def looks_for(content, does):
+    """What Kevin hears after he asked for a move or a delete."""
+    return ("The Kevin app now looks for \"%s\" in this person's calendar and "
+            "%s it, or asks them first when several events fit or other people "
+            "see that calendar. A card in the app shows it. Say in one short "
+            "sentence what you asked for. Do not say that it is done."
+            % (content["title"], does))
 
 
 def public(proposal):

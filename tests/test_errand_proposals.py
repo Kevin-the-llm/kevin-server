@@ -68,6 +68,51 @@ class Forms(Case):
         self.assertTrue(self.add().startswith("Not added. Five"))
 
 
+class MoveAndDelete(Case):
+    def kept(self, answer):
+        return store.proposal(ANN, self.id_of(answer))
+
+    def test_a_move_keeps_only_what_was_said(self):
+        proposal = self.kept(proposals.move_event(ANN, " the dentist ", new_time="16:00"))
+        self.assertEqual(proposal["kind"], "event_move")
+        self.assertEqual(proposal["content"], {
+            "title": "the dentist", "day": None, "new_day": None, "new_time": "16:00"})
+
+    def test_a_move_to_another_day(self):
+        proposal = self.kept(proposals.move_event(ANN, "dentist", self.day, self.day))
+        self.assertEqual(proposal["content"], {
+            "title": "dentist", "day": self.day, "new_day": self.day, "new_time": None})
+
+    def test_a_delete(self):
+        proposal = self.kept(proposals.delete_event(ANN, "dentist", self.day))
+        self.assertEqual(proposal["kind"], "event_delete")
+        self.assertEqual(proposal["content"], {"title": "dentist", "day": self.day})
+
+    def test_bad_moves_are_refused_and_nothing_is_kept(self):
+        yesterday = (store.now() - dt.timedelta(days=1)).date().isoformat()
+        good = dict(title="dentist", new_day=self.day)
+        for bad in (dict(title=" "), dict(new_day=""), dict(new_day=yesterday),
+                    dict(new_day="Thursday"), dict(new_day=self.day + "T15:00"),
+                    dict(new_day="2027-02-31"), dict(day="today"),
+                    dict(new_time="4pm"), dict(new_time="24:00")):
+            with self.subTest(bad=bad):
+                answer = proposals.move_event(ANN, **{**good, **bad})
+                self.assertTrue(answer.startswith("Not moved."))
+        self.assertEqual(store.open_proposals(ANN), [])
+
+    def test_a_delete_needs_a_title_and_a_real_day(self):
+        self.assertTrue(proposals.delete_event(ANN, "").startswith("Not deleted."))
+        self.assertTrue(proposals.delete_event(ANN, "x", "soon").startswith("Not deleted."))
+        self.assertEqual(store.open_proposals(ANN), [])
+
+    def test_kevin_is_told_not_to_say_that_it_is_done(self):
+        for answer in (proposals.move_event(ANN, "dentist", new_day=self.day),
+                       proposals.delete_event(ANN, "dentist")):
+            form, words = answer.splitlines()
+            self.assertEqual(set(json.loads(form)), {"device", "id"})
+            self.assertIn("Do not say that it is done.", words)
+
+
 class Doors(Case):
     def test_nobody_sees_another_persons(self):
         proposal_id = self.id_of(self.add())

@@ -135,19 +135,23 @@ class ReminderTools(unittest.TestCase):
         self.assertEqual(self.remind(self.asked_by("")), server.NOT_FOR_YOU)
 
 
-class AddEvent(unittest.TestCase):
-    """Whose calendar the add_event tool writes to, and who may ask."""
+class EventTools(unittest.TestCase):
+    """Whose calendar the event tools change, and who may ask."""
 
     def setUp(self):
         server.store.init()
-        with server.store._lock, server.store._db() as c:
-            c.execute("DELETE FROM proposals")
+        self.forget_proposals()
+        self.addCleanup(self.forget_proposals)
         self.replace(server, "TRUSTED_SECRET", "s3cret")
         self.replace(server.proposals, "CALENDAR_PEOPLE", frozenset({"kid@x"}))
         self.home_assistant_events = []
         self.replace(server.ha, "add_event",
                      lambda title, start, end: self.home_assistant_events.append(title))
         self.start = (server.store.now() + dt.timedelta(days=3)).strftime("%Y-%m-%dT15:00")
+
+    def forget_proposals(self):
+        with server.store._lock, server.store._db() as c:
+            c.execute("DELETE FROM proposals")
 
     def replace(self, owner, name, value):
         self.addCleanup(setattr, owner, name, getattr(owner, name))
@@ -175,6 +179,20 @@ class AddEvent(unittest.TestCase):
         self.assertEqual(self.ask("kid@x", secret="guess"), server.NOT_PROVEN)
         self.assertEqual(server.store.open_proposals("kid@x"), [])
         self.assertEqual(self.home_assistant_events, [])
+
+    def test_only_a_listed_person_can_move_and_delete(self):
+        def ask_both(email, secret="s3cret"):
+            headers = {"X-MCP-Secret": secret, "X-User-Email": email}
+            ctx = types.SimpleNamespace(headers=headers)
+            return [server.move_event("dentist", new_time="16:00", ctx=ctx),
+                    server.delete_event("dentist", ctx=ctx)]
+
+        self.assertEqual(ask_both("owner.one@x"), [server.NOT_FOR_YOU] * 2)
+        self.assertEqual(ask_both("kid@x", secret="guess"), [server.NOT_PROVEN] * 2)
+        self.assertEqual(server.store.open_proposals("kid@x"), [])
+        ask_both("kid@x")
+        kinds = [proposal["kind"] for proposal in server.store.open_proposals("kid@x")]
+        self.assertEqual(kinds, ["event_move", "event_delete"])
 
 
 class Routes(unittest.TestCase):
