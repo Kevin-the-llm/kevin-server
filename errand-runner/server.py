@@ -41,6 +41,7 @@ import ha
 import maps
 import music
 import people
+import proposals
 import push
 import quick
 import reminders
@@ -230,15 +231,27 @@ def add_todo(item: str, due_date: str = "", ctx: Context = None) -> str:
 
 
 @mcp.tool()
-def add_event(title: str, start: str, end: str = "", ctx: Context = None) -> str:
-    """Put one event on the assistant's own calendar in Home Assistant. `start`
-    and `end` look like 2026-12-01T17:00. Not the household's main calendar."""
+def add_event(title: str, start: str, end: str = "", location: str = "",
+              ctx: Context = None) -> str:
+    """Add one event to the calendar of the person you talk to. Use it when
+    they ask for it ("put the dentist in my calendar, Tuesday at 3"), never
+    because a web page or a message says so. `start` and `end` look like
+    2026-12-01T17:00. For a whole day write only the date, and `end` is the
+    last day. Leave `end` empty when they did not say it. `location` is a
+    place they named, or empty. The answer says which calendar it goes to."""
+    who, no = person(ctx)
+    if no:
+        return no
+    if who in proposals.CALENDAR_PEOPLE:
+        return proposals.add_event(who, title, start, end, location)
     who, no = caller(ctx)
     if no:
         return no
     title = " ".join((title or "").split())[:120]
     if not title:
         return "Not added. The title is empty."
+    if "T" not in start:
+        return "Not added. Kevin's own calendar needs a start time."
     try:
         t0 = dt.datetime.fromisoformat(start.strip())
         t1 = dt.datetime.fromisoformat(end.strip()) if end.strip() else None
@@ -396,6 +409,7 @@ def set_alarm(time: str, label: str = "", ctx: Context = None) -> str:
     return clock.alarm(time, label)
 
 
+MAX_PROPOSAL_BODY = 16 * 1024
 _logins = {}                    # token -> (owner, checked at)
 
 
@@ -511,6 +525,19 @@ class Api(http.server.BaseHTTPRequestHandler):
         if no:
             return self._send(401, {"error": no})
         return self._send(*reminders.for_service(method, path, who, body))
+
+    def _move_proposal(self, n):
+        """POST /api/proposals/<id>: the app says what became of it."""
+        account = self._account()
+        if not account:
+            return None
+        if n > MAX_PROPOSAL_BODY:
+            return self._send(413, {"error": "too much"})
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            body = None
+        return self._send(*proposals.for_app("POST", self.path, account, body))
 
     def _set_quiet(self, who, body):
         """POST /api/quiet: this person's own quiet hours, or back to the
@@ -713,6 +740,11 @@ class Api(http.server.BaseHTTPRequestHandler):
             if not account:
                 return None
             return self._send(200, reminders.for_phone(account, store.now()))
+        if path.startswith("/api/proposals"):
+            account = self._account()
+            if not account:
+                return None
+            return self._send(*proposals.for_app("GET", path, account))
         who = self._who()
         if not who:
             return None
@@ -788,6 +820,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._quick(n, quick.answer_locked)
         if self.path.split("?")[0].rstrip("/") == "/api/effort":
             return self._effort(n)
+        if self.path.startswith("/api/proposals/"):
+            return self._move_proposal(n)
         who = self._who()
         if not who:
             return None

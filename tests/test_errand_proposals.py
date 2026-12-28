@@ -1,0 +1,125 @@
+"""What Kevin proposes, and the app's doors to it."""
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
+FOLDER = tempfile.TemporaryDirectory()
+os.environ["ERRAND_DB"] = os.path.join(FOLDER.name, "errands.db")
+
+import proposals  # noqa: E402
+import store  # noqa: E402
+
+ANN, BEN = "ann@example.com", "ben@example.com"
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        store.init()
+        with store._lock, store._db() as c:
+            c.execute("DELETE FROM proposals")
+        self.day = (store.now() + dt.timedelta(days=9)).date().isoformat()
+
+    def add(self, who=ANN, **more):
+        fields = dict(title="Dentist", start=self.day + "T15:00")
+        fields.update(more)
+        return proposals.add_event(who, **fields)
+
+    def id_of(self, answer):
+        return json.loads(answer.splitlines()[0])["id"]
+
+    def post(self, proposal_id, state, result=None, who=ANN):
+        body = {"state": state, "result": result}
+        return proposals.for_app("POST", "/api/proposals/" + proposal_id, who, body)
+
+
+class Forms(Case):
+    def test_only_the_id_is_in_the_form(self):
+        answer = self.add()
+        self.assertEqual(set(json.loads(answer.splitlines()[0])), {"device", "id"})
+        self.assertEqual(len(answer.splitlines()), 2)
+
+    def test_bad_forms_are_refused_and_nothing_is_kept(self):
+        yesterday = (store.now() - dt.timedelta(days=1)).date().isoformat()
+        for bad in (dict(title=" "), dict(start="Tuesday"), dict(start=yesterday),
+                    dict(start=self.day + "T3pm"), dict(start="2027-02-31T10:00"),
+                    dict(end=self.day + "T14:00"), dict(end=self.day),
+                    dict(start="2099-01-01")):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.add(**bad).startswith("Not added."))
+        self.assertEqual(store.open_proposals(ANN), [])
+
+    def test_letters_that_cannot_be_seen_are_taken_out(self):
+        proposal = store.proposal(ANN, self.id_of(self.add(title="Den\u202etist\nx")))
+        self.assertEqual(proposal["content"]["title"], "Dentist x")
+
+    def test_a_trip_keeps_its_last_day(self):
+        proposal = store.proposal(ANN, self.id_of(self.add(start=self.day, end=self.day)))
+        self.assertTrue(proposal["content"]["all_day"])
+        self.assertEqual(proposal["content"]["end"], self.day)
+
+    def test_five_wait_at_most(self):
+        for _ in range(5):
+            self.add()
+        self.assertTrue(self.add().startswith("Not added. Five"))
+
+
+class Doors(Case):
+    def test_nobody_sees_another_persons(self):
+        proposal_id = self.id_of(self.add())
+        code, _ = proposals.for_app("GET", "/api/proposals/" + proposal_id, BEN)
+        self.assertEqual(code, 404)
+        self.assertEqual(self.post(proposal_id, "doing", who=BEN)[0], 404)
+
+    def test_only_one_phone_gets_to_do_it(self):
+        proposal_id = self.id_of(self.add())
+        self.assertEqual(self.post(proposal_id, "doing")[0], 200)
+        self.assertEqual(self.post(proposal_id, "doing")[0], 409)
+
+    def test_done_then_undone_keeps_the_result(self):
+        proposal_id = self.id_of(self.add())
+        self.post(proposal_id, "doing")
+        self.post(proposal_id, "done", {"event_id": proposal_id})
+        code, answer = self.post(proposal_id, "undone")
+        self.assertEqual((code, answer["state"]), (200, "undone"))
+        self.assertEqual(answer["result"], {"event_id": proposal_id})
+
+    def test_a_done_one_is_not_done_again(self):
+        proposal_id = self.id_of(self.add())
+        self.post(proposal_id, "doing")
+        self.post(proposal_id, "done")
+        for state in ("doing", "open", "dropped", None):
+            self.assertEqual(self.post(proposal_id, state)[0], 409)
+
+    def test_a_stuck_one_may_start_again(self):
+        proposal_id = self.id_of(self.add())
+        self.post(proposal_id, "doing")
+        old = (store.now() - dt.timedelta(minutes=3)).isoformat()
+        with store._lock, store._db() as c:
+            c.execute("UPDATE proposals SET changed=?", (old,))
+        self.assertEqual(self.post(proposal_id, "doing")[0], 200)
+
+    def test_a_stuck_email_never_starts_again(self):
+        proposal_id = store.add_proposal(
+            ANN, "email_new", {}, store.now() + dt.timedelta(hours=1))
+        self.post(proposal_id, "doing")
+        old = (store.now() - dt.timedelta(minutes=3)).isoformat()
+        with store._lock, store._db() as c:
+            c.execute("UPDATE proposals SET changed=?", (old,))
+        self.assertEqual(self.post(proposal_id, "doing")[0], 409)
+        self.assertEqual(self.post(proposal_id, "unclear")[0], 200)
+
+    def test_an_old_one_is_over(self):
+        proposal_id = self.id_of(self.add())
+        with store._lock, store._db() as c:
+            c.execute("UPDATE proposals SET expires=?", (store.iso(store.now()),))
+        self.assertEqual(store.open_proposals(ANN), [])
+        self.assertEqual(self.post(proposal_id, "doing")[0], 409)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,168 @@
+"""proposals.py -- what Kevin wants to do in a person's own calendar or mail.
+
+The model only fills in a form. This file checks it and keeps it. The Kevin
+app reads it with the person's own login and does it with that same login, so
+no server here can change a calendar or send an email as a person.
+
+What the app may do without a yes is decided in the app: only a change to a
+calendar that nobody else sees. An email always waits for a tap.
+"""
+import datetime as dt
+import json
+import os
+import re
+import unicodedata
+
+import people
+import store
+
+# Who may ask for what: whole email addresses, comma-separated. Empty = nobody.
+CALENDAR_PEOPLE = people.owners_from(os.environ.get("CALENDAR_ACTION_PEOPLE", ""))
+
+MAX_OPEN = 5
+MAX_TITLE = 200
+MAX_DAYS_AHEAD = 730
+HOURS_OPEN = 24
+# A phone that died halfway: another try may start after this long. Only for
+# events: an email could then go out twice.
+STUCK_AFTER = dt.timedelta(minutes=2)
+
+# state now -> what the app may make of it
+MOVES = {
+    store.PROPOSAL_OPEN: ("doing", "dropped"),
+    "doing": ("done", "failed", "unclear"),
+    "failed": ("doing", "dropped"),
+    "done": ("undone",),
+}
+
+
+class Refused(ValueError):
+    """The form is not good. The message is safe to show."""
+
+
+def clean_line(text, limit):
+    """One line without letters that cannot be seen. The joiner stays: some
+    emoji need it."""
+    kept = []
+    for letter in str(text or ""):
+        kind = unicodedata.category(letter)
+        if kind == "Cc":
+            kept.append(" ")
+        elif kind != "Cf" or letter == "\u200d":
+            kept.append(letter)
+    return " ".join("".join(kept).split())[:limit]
+
+
+def read_time(text, name):
+    """"2027-01-05T15:00" or, for a whole day, "2027-01-05". -> (that text in
+    its short form, is it a whole day)."""
+    text = str(text or "").strip()
+    is_whole_day = re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) is not None
+    if not is_whole_day and not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:00)?", text):
+        raise Refused("%s must look like 2027-01-05T15:00, or 2027-01-05 for a "
+                      "whole day." % name)
+    try:
+        dt.datetime.fromisoformat(text)
+    except ValueError:
+        raise Refused("%s is not a real date or time." % name) from None
+    return text[:16], is_whole_day
+
+
+def check_new_event(title, start, end, location):
+    """The content of an event_add, or Refused. For a whole day, `end` is the
+    last day, as people say it."""
+    title = clean_line(title, MAX_TITLE)
+    if not title:
+        raise Refused("The title is empty.")
+    start, is_whole_day = read_time(start, "start")
+    content = {"title": title, "all_day": is_whole_day, "start": start,
+               "end": None, "location": clean_line(location, MAX_TITLE)}
+    if str(end or "").strip():
+        content["end"], ends_with_day = read_time(end, "end")
+        if ends_with_day != is_whole_day:
+            raise Refused("start and end must both have a time, or neither.")
+        if content["end"] < start or (not is_whole_day and content["end"] == start):
+            raise Refused("The end is before the start.")
+    check_when(start, is_whole_day)
+    return content
+
+
+def check_when(start, is_whole_day):
+    """A wrong year is the model's most common mistake with dates."""
+    now = store.now().replace(tzinfo=None)
+    begins = dt.datetime.fromisoformat(start)
+    is_past = begins.date() < now.date() if is_whole_day else begins <= now
+    if is_past:
+        raise Refused("That time is in the past.")
+    if begins > now + dt.timedelta(days=MAX_DAYS_AHEAD):
+        raise Refused("That is more than two years away.")
+
+
+def expires_at(content):
+    """When nobody wants it any more: after a day, or when the event starts."""
+    latest = store.now() + dt.timedelta(hours=HOURS_OPEN)
+    if content.get("all_day", True):
+        return latest
+    return min(latest, dt.datetime.fromisoformat(content["start"]).astimezone())
+
+
+def propose(who, kind, content, words):
+    """Keeps it, and returns the tool's answer: the form, then plain words."""
+    if len(store.open_proposals(who)) >= MAX_OPEN:
+        raise Refused("Five things already wait for an answer in the Kevin app.")
+    proposal_id = store.add_proposal(who, kind, content, expires_at(content))
+    form = json.dumps({"device": "proposal", "id": proposal_id})
+    return "%s\n%s" % (form, words)
+
+
+def add_event(who, title, start, end="", location=""):
+    """The answer of the add_event tool, or a refusal that starts with "Not"."""
+    try:
+        content = check_new_event(title, start, end, location)
+        words = ("The Kevin app now adds \"%s\", %s, to this person's calendar, "
+                 "or asks them first when other people see that calendar. A card "
+                 "in the app shows it. Say in one short sentence what you are "
+                 "adding. Do not say that it is done."
+                 % (content["title"], content["start"].replace("T", " at ")))
+        return propose(who, "event_add", content, words)
+    except Refused as x:
+        return "Not added. %s" % x
+
+
+def public(proposal):
+    """What the app gets."""
+    names = ("id", "kind", "state", "content", "result", "created", "expires")
+    return {name: proposal[name] for name in names}
+
+
+def for_app(method, path, who, body=None):
+    """(code, answer) for the app's doors under /api/proposals."""
+    if method == "GET" and path == "/api/proposals":
+        return 200, [public(p) for p in store.open_proposals(who)]
+    match = re.fullmatch(r"/api/proposals/([0-9a-f-]{36})", path)
+    proposal = store.proposal(who, match.group(1)) if match else None
+    if not proposal:
+        return 404, {"error": "not found"}
+    if method == "GET":
+        return 200, public(proposal)
+    return move(who, proposal, body)
+
+
+def move(who, proposal, body):
+    """The app says what it is doing, or did. Two phones can ask at once: only
+    one gets a 200 for "doing"."""
+    wanted = body.get("state") if isinstance(body, dict) else None
+    result = body.get("result") if isinstance(body, dict) else None
+    if result is not None and not isinstance(result, dict):
+        return 400, {"error": "result must be an object"}
+    is_stuck = (proposal["kind"].startswith("event_")
+                and proposal["state"] == "doing" and wanted == "doing"
+                and store.now() - dt.datetime.fromisoformat(proposal["changed"])
+                > STUCK_AFTER)
+    if wanted not in MOVES.get(proposal["state"], ()) and not is_stuck:
+        return 409, {"error": "already " + proposal["state"],
+                     "proposal": public(proposal)}
+    if not store.move_proposal(who, proposal, wanted, result):
+        return 409, {"error": "another phone was first"}
+    return 200, public(store.proposal(who, proposal["id"]))
