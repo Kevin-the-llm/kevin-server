@@ -40,10 +40,10 @@ is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
 gets the voice doors and its own reminders ("remind me at 5"). The app reads the
 coming reminders from `/api/reminders` and sets alarms on the phone.
 
-Kevin can also ask to add an event to a person's own calendar in Kevin Calendar.
-The errand runner only keeps that proposal, at `/api/proposals`. The Kevin app reads
-it and adds the event with the person's own login, so this service can't change
-anybody's calendar.
+Kevin can also ask to add, move or delete an event in a person's own calendar in
+Kevin Calendar. The errand runner only keeps that proposal, at `/api/proposals`. The
+Kevin app reads it and changes the calendar with the person's own login, so this
+service can't change anybody's calendar.
 
 A person's key is the whole email address: `jane@example.com` and
 `jane@other.example` are two people. An Open WebUI account that still waits
@@ -89,7 +89,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `CHAT_SERVER` | `librechat` (default) or `openwebui` |
 | `NUDGE_AGENT_ID`, `NUDGE_API_KEY` | A tool-less LibreChat agent or Open WebUI model that words the nudges, and an API key. Unset means plain wording |
 | `SUMMARY_HOUR` | When the morning summary comes for a person without quiet hours, default `6`. Everybody else gets it when their quiet hours end |
-| `CALENDAR_ACTION_PEOPLE` | Comma-separated email addresses of the people whose calendar Kevin may add events to, through the Kevin app. Their phones need an app that knows proposals. Empty means nobody, and an owner's events go to Kevin's own calendar in Home Assistant |
+| `CALENDAR_ACTION_PEOPLE` | Comma-separated email addresses of the people whose calendar Kevin may change, through the Kevin app. Their phones need an app that knows proposals. Empty means nobody, and an owner's events go to Kevin's own calendar in Home Assistant |
 | `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans for today are then in the summary of each person who turned on Kevin's memory there |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list and calendar in Home Assistant |
