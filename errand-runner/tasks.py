@@ -39,6 +39,11 @@ def add(person, title, day=None):
     return str(task["id"])
 
 
+def add_once(person, fields, key):
+    """Makes a task from `fields`. The same `key` again makes no second one."""
+    _ask("POST", PATH, person, fields, key)
+
+
 def list_open(person, day):
     """Returns the open tasks of one day."""
     query = urllib.parse.urlencode({"from": day.isoformat(), "to": day.isoformat()})
@@ -74,13 +79,14 @@ def _checked_id(task_id):
         raise Missing("There is no such to-do.") from None
 
 
-def _ask(method, path, person, body=None):
-    """Makes one call for a person and returns the answer."""
+def _ask(method, path, person, body=None, key=None):
+    """Makes one call for a person and returns the answer. Without a `key`, a
+    write gets a new one."""
     headers = {"X-MCP-Secret": os.environ.get("MCP_TRUSTED_SECRET", ""),
                "X-User-Email": person}
     content = None
     if method != "GET":
-        headers["Idempotency-Key"] = str(uuid.uuid4())
+        headers["Idempotency-Key"] = key or str(uuid.uuid4())
     if body is not None:
         headers["Content-Type"] = "application/json"
         content = json.dumps(body).encode()
