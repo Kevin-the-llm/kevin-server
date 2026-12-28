@@ -18,9 +18,13 @@ import store
 
 # Who may ask for what: whole email addresses, comma-separated. Empty = nobody.
 CALENDAR_PEOPLE = people.owners_from(os.environ.get("CALENDAR_ACTION_PEOPLE", ""))
+MAIL_PEOPLE = people.owners_from(os.environ.get("MAIL_ACTION_PEOPLE", ""))
 
 MAX_OPEN = 5
 MAX_TITLE = 200
+MAX_MESSAGE = 4000
+# Kevin Email's own limit for what its writer gets.
+MAX_WHAT_TO_SAY = 2000
 MAX_DAYS_AHEAD = 730
 HOURS_OPEN = 24
 # A phone that died halfway: another try may start after this long. Only for
@@ -51,6 +55,20 @@ def clean_line(text, limit):
         elif kind != "Cf" or letter == "\u200d":
             kept.append(letter)
     return " ".join("".join(kept).split())[:limit]
+
+
+def clean_text(text, limit, name):
+    """Like clean_line, but it keeps the line breaks. A longer text is refused:
+    a cut email would say something else."""
+    lines = []
+    for line in str(text or "").splitlines():
+        lines.append(clean_line(line, None))
+    text = "\n".join(lines).strip()
+    if not text:
+        raise Refused("%s is empty." % name)
+    if len(text) > limit:
+        raise Refused("%s is longer than %d letters. Make it shorter." % (name, limit))
+    return text
 
 
 def read_time(text, name):
@@ -198,6 +216,36 @@ def looks_for(content, does):
             "see that calendar. A card in the app shows it. Say in one short "
             "sentence what you asked for. Do not say that it is done."
             % (content["title"], does))
+
+
+EMAIL_WAITS = ("The email waits on a card in the Kevin app. Nothing is sent until "
+               "the person taps Send. Ask them to check it.")
+
+
+def write_email(who, to, subject, message):
+    """The answer of the write_email tool, or a refusal that starts with "Not"."""
+    try:
+        content = {"to": clean_line(to, MAX_TITLE),
+                   "subject": clean_line(subject, MAX_TITLE),
+                   "message": clean_text(message, MAX_MESSAGE, "message")}
+        if not content["to"]:
+            raise Refused("Nobody is in 'to'. Ask who gets the email.")
+        return propose(who, "email_new", content, EMAIL_WAITS)
+    except Refused as x:
+        return "Not written. %s" % x
+
+
+def reply_email(who, sender, about, what_to_say):
+    """The answer of the reply_email tool, or a refusal that starts with "Not"."""
+    try:
+        content = {"sender": clean_line(sender, MAX_TITLE),
+                   "about": clean_line(about, MAX_TITLE),
+                   "what_to_say": clean_text(what_to_say, MAX_WHAT_TO_SAY, "what_to_say")}
+        if not content["sender"] and not content["about"]:
+            raise Refused("Ask which email it is: who sent it, or what it is about.")
+        return propose(who, "email_reply", content, EMAIL_WAITS)
+    except Refused as x:
+        return "Not written. %s" % x
 
 
 def public(proposal):
