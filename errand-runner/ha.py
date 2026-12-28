@@ -85,11 +85,16 @@ def events(start, end):
 
 
 def todos():
-    """Open items on the assistant's to-do list."""
+    """The names of the open items on the assistant's to-do list."""
+    return [str(item.get("summary", "")) for item in open_items()]
+
+
+def open_items():
+    """The open items as Home Assistant has them: `uid`, `summary`, and when they
+    are set `due` and `description`."""
     res = _call("POST", "/api/services/todo/get_items?return_response",
                 {"entity_id": TODO, "status": ["needs_action"]}) or {}
-    items = ((res.get("service_response") or {}).get(TODO) or {}).get("items")
-    return [str(i.get("summary", "")) for i in items or []]
+    return ((res.get("service_response") or {}).get(TODO) or {}).get("items") or []
 
 
 def add_todo(item, due=None):
