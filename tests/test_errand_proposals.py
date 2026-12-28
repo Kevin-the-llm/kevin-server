@@ -113,6 +113,53 @@ class MoveAndDelete(Case):
             self.assertIn("Do not say that it is done.", words)
 
 
+class Emails(Case):
+    def kept(self, answer):
+        return store.proposal(ANN, self.id_of(answer))
+
+    def test_a_new_email_keeps_every_word_and_line(self):
+        message = "Hi Sam,\n\nI'm late. 👩‍👧\n\nAnn"
+        proposal = self.kept(proposals.write_email(ANN, " Sam ", "Late\nagain", message))
+        self.assertEqual(proposal["kind"], "email_new")
+        self.assertEqual(proposal["content"], {
+            "to": "Sam", "subject": "Late again", "message": message})
+
+    def test_a_reply_keeps_what_was_said(self):
+        proposal = self.kept(proposals.reply_email(ANN, "Dr. Lee", "", "Tuesday works"))
+        self.assertEqual(proposal["kind"], "email_reply")
+        self.assertEqual(proposal["content"], {
+            "sender": "Dr. Lee", "about": "", "what_to_say": "Tuesday works"})
+
+    def test_letters_that_cannot_be_seen_are_taken_out(self):
+        proposal = self.kept(proposals.write_email(ANN, "sam​@x", "", "a‮b\r\nc"))
+        self.assertEqual(proposal["content"]["to"], "sam@x")
+        self.assertEqual(proposal["content"]["message"], "ab\nc")
+
+    def test_a_long_text_is_refused_and_never_cut(self):
+        longest = proposals.write_email(ANN, "Sam", "", "x" * proposals.MAX_MESSAGE)
+        self.assertEqual(len(self.kept(longest)["content"]["message"]), 4000)
+        too_long = [
+            proposals.write_email(ANN, "Sam", "", "x" * (proposals.MAX_MESSAGE + 1)),
+            proposals.reply_email(ANN, "Lee", "", "x" * (proposals.MAX_WHAT_TO_SAY + 1))]
+        for answer in too_long:
+            self.assertTrue(answer.startswith("Not written."), answer)
+        self.assertEqual(len(store.open_proposals(ANN)), 1)
+
+    def test_half_an_email_is_refused(self):
+        for answer in (proposals.write_email(ANN, " ", "Hi", "Hello"),
+                       proposals.write_email(ANN, "Sam", "Hi", " \n "),
+                       proposals.reply_email(ANN, "", " ", "Yes"),
+                       proposals.reply_email(ANN, "Lee", "", "")):
+            self.assertTrue(answer.startswith("Not written."), answer)
+        self.assertEqual(store.open_proposals(ANN), [])
+
+    def test_the_answer_says_that_nothing_is_sent(self):
+        form, words = proposals.write_email(ANN, "Sam", "", "Secret words").splitlines()
+        self.assertEqual(set(json.loads(form)), {"device", "id"})
+        self.assertIn("Nothing is sent until the person taps Send.", words)
+        self.assertNotIn("Secret", form + words)
+
+
 class Doors(Case):
     def test_nobody_sees_another_persons(self):
         proposal_id = self.id_of(self.add())

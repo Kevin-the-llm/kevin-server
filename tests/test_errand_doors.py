@@ -135,8 +135,8 @@ class ReminderTools(unittest.TestCase):
         self.assertEqual(self.remind(self.asked_by("")), server.NOT_FOR_YOU)
 
 
-class EventTools(unittest.TestCase):
-    """Whose calendar the event tools change, and who may ask."""
+class PersonalTools(unittest.TestCase):
+    """Whose calendar and mail the tools are for, and who may ask."""
 
     def setUp(self):
         server.store.init()
@@ -193,6 +193,22 @@ class EventTools(unittest.TestCase):
         ask_both("kid@x")
         kinds = [proposal["kind"] for proposal in server.store.open_proposals("kid@x")]
         self.assertEqual(kinds, ["event_move", "event_delete"])
+
+    def test_only_a_listed_person_can_have_emails_written(self):
+        def ask_both(email, secret="s3cret"):
+            headers = {"X-MCP-Secret": secret, "X-User-Email": email}
+            ctx = types.SimpleNamespace(headers=headers)
+            return [server.write_email("Sam", "Hi", "I'm late", ctx=ctx),
+                    server.reply_email("Yes", sender="Lee", ctx=ctx)]
+
+        # The calendar's list does not count for emails.
+        self.assertEqual(ask_both("kid@x"), [server.NOT_FOR_YOU] * 2)
+        self.replace(server.proposals, "MAIL_PEOPLE", frozenset({"ann@x"}))
+        self.assertEqual(ask_both("ann@x", secret="guess"), [server.NOT_PROVEN] * 2)
+        self.assertEqual(server.store.open_proposals("ann@x"), [])
+        ask_both("ann@x")
+        kinds = [proposal["kind"] for proposal in server.store.open_proposals("ann@x")]
+        self.assertEqual(kinds, ["email_new", "email_reply"])
 
 
 class Routes(unittest.TestCase):
