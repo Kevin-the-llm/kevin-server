@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: kevin-the-llm/.github/.github/workflows/claude-code-review.yml@afb5337afc3303a759ec6aa64353bb5e571bf954 # main
+    uses: kevin-the-llm/.github/.github/workflows/claude-code-review.yml@3a218d30bc7a827995487f9ff281a22a9900f4b1 # main
     with:
       project_context: >-
         Kevin's server-side services (errand runner, MCP servers for memory, image,
