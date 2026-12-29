@@ -9,6 +9,7 @@ import sys
 import time
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
@@ -396,6 +397,26 @@ class Routes(unittest.TestCase):
         for form in (None, [], {}, {"source": "email"}, {"source": "Email!", "text": "x"},
                      {"source": "email", "text": "x", "at": "2020-01-01T10:00"}):
             self.assertEqual(self.service("POST", "/api/service/reminders", form)[0], 400, form)
+
+    def test_a_found_task_goes_from_the_inbox_to_the_person(self):
+        server._logins["t-ben"] = ("ben@x", time.time())
+        self.addCleanup(server._logins.pop, "t-ben", None)
+        # The database file stays between runs, so each run needs a new title.
+        form = {"title": "Send form %d" % time.time_ns(), "date": None, "source": "email",
+                "written_by": "others"}
+        with mock.patch.object(server.tasks, "is_on", lambda: True):
+            status, answer = self.service("POST", "/api/service/tasks", form, "ben@x")
+        self.assertEqual(status, 200)
+        path = "/api/found-tasks/" + answer["id"]
+        status, raw = self.call("GET", "/api/found-tasks", "t-ben")
+        self.assertEqual(status, 200)
+        self.assertIn(answer["id"], [found["id"] for found in json.loads(raw)])
+        self.assertEqual(self.call("GET", "/api/found-tasks", "nobody")[0], 401)
+        self.assertEqual(self.call("POST", path, "nobody", b'{"keep": true}')[0], 401)
+        self.assertEqual(self.call("POST", path, "t-guest", b'{"keep": true}')[0], 404)
+        self.assertEqual(self.call("POST", path, "t-ben", b"no")[0], 400)
+        self.assertEqual(self.call("POST", path, "t-ben", b'{"keep": false}')[0], 200)
+        self.assertEqual(self.service("POST", "/api/service/tasks", form, secret="guess")[0], 401)
 
     def test_a_person_takes_back_only_their_own_reminder(self):
         at = "2099-01-01T10:00+00:00"

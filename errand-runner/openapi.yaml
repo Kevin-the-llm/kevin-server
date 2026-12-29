@@ -49,6 +49,17 @@ components:
           type: [string, "null"]
           example: email
           description: The app that Kevin read it in, or null when the person asked for it.
+    FoundTask:
+      type: object
+      required: [id, title, date, source]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, example: Send the school form back}
+        date: {type: [string, "null"], format: date}
+        source:
+          type: string
+          example: email
+          description: The app that Kevin read it in.
     Approval:
       type: object
       required: [id, question, host, errand]
@@ -132,6 +143,42 @@ paths:
         "200": {description: Done.}
         "401": {description: Sign in again.}
         "404": {description: This person has no such coming reminder.}
+  /api/found-tasks:
+    get:
+      summary: >
+        The to-dos Kevin found in somebody else's words. Each waits up to 14 days
+        for this person's yes. Any signed-in account may ask.
+      responses:
+        "200":
+          description: Oldest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/FoundTask"}}
+        "401": {description: Sign in again.}
+  /api/found-tasks/{id}:
+    post:
+      summary: Answer one. A yes puts it on this person's list in Kevin Tasks.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keep]
+              properties: {keep: {type: boolean}}
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ok"}
+        "400": {description: "The body is not {\"keep\": true or false}."}
+        "401": {description: Sign in again.}
+        "404": {description: It does not wait for this person any more.}
+        "409": {description: This person has not opened Kevin Tasks yet. It still waits.}
+        "502": {description: Kevin Tasks does not answer. It still waits.}
   /api/approvals:
     get:
       summary: Open questions for this person.

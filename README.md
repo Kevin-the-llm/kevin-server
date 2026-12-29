@@ -49,6 +49,10 @@ Emails work the same way. Kevin writes one, or says what an answer should say. I
 waits on a card in the Kevin app, and only the person's tap on Send sends it, with
 their own login in Kevin Email. This service can't send an email or read one.
 
+Kevin also finds to-dos in what the inbox reads. One in the person's own words goes
+to their list in Kevin Tasks at once. One in somebody else's words waits at
+`/api/found-tasks` for their yes in the Kevin app. Without `TASKS_URL` there are none.
+
 A person's key is the whole email address: `jane@example.com` and
 `jane@other.example` are two people. An Open WebUI account that still waits
 for the admin's yes ("pending") is refused.
@@ -163,8 +167,8 @@ and he makes no more like it for that person.
 
 Kevin reads one item at a time (`inbox/reader.py`), with no tools, and fills in a
 short form. Code checks it against the item (`inbox/answer.py`), works out the
-time (`inbox/timing.py`), and sends facts to `memory-mcp` and reminders to
-`errand-runner`. Without all of the reader's settings, items only wait.
+time (`inbox/timing.py`), and sends facts to `memory-mcp`, and reminders and to-dos
+to `errand-runner`. Without all of the reader's settings, items only wait.
 
 Kevin also judges if a fact is important enough to keep, like a vet appointment
 or an allergy. An important one waits in `memory-mcp` until the person says yes,

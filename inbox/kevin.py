@@ -132,6 +132,31 @@ def cancel_reminder(owner, reminder_id):
     _call_or_gone("DELETE", ERRANDS_URL + path, None, _as(owner))
 
 
+def add_task(owner, title, day, source, written_by):
+    """Hand over a to-do Kevin found -> its id, or None when the person has it
+    already, said no to it, has no Kevin Tasks, or has too many that wait."""
+    form = {"title": title, "date": day, "source": source, "written_by": written_by}
+    try:
+        return _call("POST", ERRANDS_URL + "/api/service/tasks", form, _as(owner))["id"]
+    except urllib.error.HTTPError as problem:
+        if problem.code in (400, 404, 409):
+            return None
+        raise
+
+
+def drop_waiting_task(owner, task_id):
+    """Take back a to-do -> True. False when it is on the person's list already
+    or they said no: then it stays as it is."""
+    path = "/api/service/tasks/" + urllib.parse.quote(task_id, safe="")
+    try:
+        _call("DELETE", ERRANDS_URL + path, None, _as(owner))
+    except urllib.error.HTTPError as problem:
+        if problem.code != 404:
+            raise
+        return False
+    return True
+
+
 def _as(owner):
     """The headers that say for whom this service asks."""
     return {"X-MCP-Secret": settings.TRUSTED_SECRET, "X-User-Email": owner}

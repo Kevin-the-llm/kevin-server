@@ -4,7 +4,7 @@
              after a week at the latest. The id stays, so that a later change
              finds what came of the item.
   switches   per person and app: is Kevin's memory on, and since when
-  made       the memories and reminders that came of an item
+  made       the memories, reminders and to-dos that came of an item
   unwanted   the texts of reminders the person did not find useful
   held       what the guard held back: when, from which app and why. No words.
 
@@ -24,7 +24,7 @@ MOST_UNWANTED = 30          # per person; the oldest goes first
 # unread = waits for Kevin; read = he is done with it; expired = nobody read it in a week; held = the
 # guard stopped it.
 UNREAD, READ, EXPIRED, HELD = "unread", "read", "expired", "held"
-MEMORY, REMINDER = "memory", "reminder"
+MEMORY, REMINDER, TASK = "memory", "reminder", "task"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
