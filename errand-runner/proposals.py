@@ -30,6 +30,16 @@ HOURS_OPEN = 24
 # A phone that died halfway: another try may start after this long. Only for
 # events: an email could then go out twice.
 STUCK_AFTER = dt.timedelta(minutes=2)
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+            "sunday")
+SHORT_WEEKDAYS = {"mon": "monday", "tue": "tuesday", "tues": "tuesday",
+                  "wed": "wednesday", "thu": "thursday", "thur": "thursday",
+                  "thurs": "thursday", "fri": "friday", "sat": "saturday",
+                  "sun": "sunday"}
+# Words that hold a date, like "January 8", "the 8th", "the eighth" or "1/8".
+A_DATE = re.compile(
+    r"\b(january|february|march|april|may|june|july|august|september|october"
+    r"|november|december)\b|\d(st|nd|rd|th)\b|\bthe \w+(st|nd|rd|th)\b|\d[/-]\d")
 
 # state now -> what the app may make of it
 MOVES = {
@@ -38,6 +48,11 @@ MOVES = {
     "failed": ("doing", "dropped"),
     "done": ("undone",),
 }
+# Words for a day that is only counted from a weekday, like "the day after
+# Tuesday" or "Tuesday after next". "Friday after lunch" is not one.
+A_DAY_COUNTED_FROM = re.compile(
+    r"\b(after|before|days? from) (next |this |the )*(mon|tue|wed|thu|fri|sat|sun)"
+    r"|\bafter next\b")
 
 
 class Refused(ValueError):
@@ -108,17 +123,70 @@ def read_clock(text, name):
     return text
 
 
-def check_new_event(title, start, end, location):
+def weekday_and_date(day):
+    """"2027-01-05" -> "Tuesday, January 5, 2027"."""
+    date = dt.date.fromisoformat(day)
+    return "%s %d, %d" % (date.strftime("%A, %B"), date.day, date.year)
+
+
+def corrected(given, right):
+    """What Kevin hears when the server changed his date. Without it he often
+    still says the wrong one."""
+    if not given or given.strip()[:10] == right[:10]:
+        return ""
+    return (" You counted wrong: %s is not the day they said. The right day is %s. "
+            "Say that one." % (given.strip()[:10], weekday_and_date(right[:10])))
+
+
+def weekday_in(said_day):
+    """"next Tuesday at 3" -> "tuesday", or None. In "Friday the 8th" the person
+    said the date too, and that counts more. "The day after Tuesday" is not a
+    Tuesday, so there the model's own date stays."""
+    said_day = " ".join(said_day.lower().split())
+    if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
+        return None
+    for word in re.findall(r"[a-z]+", said_day):
+        if word in WEEKDAYS:
+            return word
+        if word in SHORT_WEEKDAYS:
+            return SHORT_WEEKDAYS[word]
+    return None
+
+
+def days_to_weekday(day, said_day):
+    """How many days to move `day`, so that it falls on the weekday that the
+    person said. The model often counts wrong from "next Tuesday" to a date.
+    The nearest such day after today wins. 0 = they said no weekday."""
+    weekday = weekday_in(said_day)
+    if not weekday:
+        return 0
+    first_day = store.now().date() + dt.timedelta(days=1)
+    given = dt.date.fromisoformat(day)
+    nearest = max(given - dt.timedelta(days=3), first_day)
+    days_ahead = (WEEKDAYS.index(weekday) - nearest.weekday()) % 7
+    return (nearest + dt.timedelta(days=days_ahead) - given).days
+
+
+def move_by_days(text, days):
+    """"2027-01-05T15:00" and 1 -> "2027-01-06T15:00"."""
+    day = dt.date.fromisoformat(text[:10]) + dt.timedelta(days=days)
+    return day.isoformat() + text[10:]
+
+
+def check_new_event(title, start, end, location, said_day=""):
     """The content of an event_add, or Refused. For a whole day, `end` is the
     last day, as people say it."""
     title = clean_line(title, MAX_TITLE)
     if not title:
         raise Refused("The title is empty.")
     start, is_whole_day = read_time(start, "start")
+    days = days_to_weekday(start[:10], said_day)
+    start = move_by_days(start, days)
     content = {"title": title, "all_day": is_whole_day, "start": start,
                "end": None, "location": clean_line(location, MAX_TITLE)}
     if str(end or "").strip():
-        content["end"], ends_with_day = read_time(end, "end")
+        end, ends_with_day = read_time(end, "end")
+        content["end"] = move_by_days(end, days)
         if ends_with_day != is_whole_day:
             raise Refused("start and end must both have a time, or neither.")
         if content["end"] < start or (not is_whole_day and content["end"] == start):
@@ -133,7 +201,8 @@ def check_when(start, is_whole_day):
     begins = dt.datetime.fromisoformat(start)
     is_past = begins.date() < now.date() if is_whole_day else begins <= now
     if is_past:
-        raise Refused("That time is in the past.")
+        raise Refused("That time is in the past. Today is %s."
+                      % weekday_and_date(now.date().isoformat()))
     if begins > now + dt.timedelta(days=MAX_DAYS_AHEAD):
         raise Refused("That is more than two years away.")
 
@@ -147,14 +216,20 @@ def check_which_event(title, day):
     return {"title": title, "day": read_day(day, "day")}
 
 
-def check_move(title, day, new_day, new_time):
+def check_move(title, day, new_day, new_time, said_new_day=""):
     """The content of an event_move, or Refused."""
     content = check_which_event(title, day)
     content["new_day"] = read_day(new_day, "new_day")
     content["new_time"] = read_clock(new_time, "new_time")
+    if weekday_in(said_new_day) and not content["new_day"]:
+        # Only the weekday came: start at tomorrow, and move on to that weekday.
+        tomorrow = store.now().date() + dt.timedelta(days=1)
+        content["new_day"] = tomorrow.isoformat()
     if not content["new_day"] and not content["new_time"]:
         raise Refused("There is no new day and no new time.")
     if content["new_day"]:
+        days = days_to_weekday(content["new_day"], said_new_day)
+        content["new_day"] = move_by_days(content["new_day"], days)
         check_when(content["new_day"], is_whole_day=True)
     return content
 
@@ -176,25 +251,33 @@ def propose(who, kind, content, words):
     return "%s\n%s" % (form, words)
 
 
-def add_event(who, title, start, end="", location=""):
+def add_event(who, title, start, end="", location="", said_day=""):
     """The answer of the add_event tool, or a refusal that starts with "Not"."""
     try:
-        content = check_new_event(title, start, end, location)
+        content = check_new_event(title, start, end, location, said_day)
+        when = weekday_and_date(content["start"][:10])
+        if not content["all_day"]:
+            when += " at " + content["start"][11:]
         words = ("The Kevin app now adds \"%s\", %s, to this person's calendar, "
                  "or asks them first when other people see that calendar. A card "
                  "in the app shows it. Say in one short sentence what you are "
-                 "adding. Do not say that it is done."
-                 % (content["title"], content["start"].replace("T", " at ")))
+                 "adding, with this date. Do not say that it is done."
+                 % (content["title"], when))
+        words += corrected(start, content["start"])
         return propose(who, "event_add", content, words)
     except Refused as x:
         return "Not added. %s" % x
 
 
-def move_event(who, title, day="", new_day="", new_time=""):
+def move_event(who, title, day="", new_day="", new_time="", said_new_day=""):
     """The answer of the move_event tool, or a refusal that starts with "Not"."""
     try:
-        content = check_move(title, day, new_day, new_time)
-        return propose(who, "event_move", content, looks_for(content, "moves"))
+        content = check_move(title, day, new_day, new_time, said_new_day)
+        words = looks_for(content, "moves")
+        if content["new_day"]:
+            words += " The new day is %s." % weekday_and_date(content["new_day"])
+            words += corrected(new_day, content["new_day"])
+        return propose(who, "event_move", content, words)
     except Refused as x:
         return "Not moved. %s" % x
 
