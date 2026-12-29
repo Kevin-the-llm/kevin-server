@@ -36,10 +36,12 @@ SHORT_WEEKDAYS = {"mon": "monday", "tue": "tuesday", "tues": "tuesday",
                   "wed": "wednesday", "thu": "thursday", "thur": "thursday",
                   "thurs": "thursday", "fri": "friday", "sat": "saturday",
                   "sun": "sunday"}
-# Words that hold a date, like "January 8", "the 8th", "the eighth" or "1/8".
+# Words that hold a date, like "January 8", "Jan 8", "the 8th", "the eighth",
+# "1/8" or "2027-01-08". "3-4 pm" is a time.
 A_DATE = re.compile(
     r"\b(january|february|march|april|may|june|july|august|september|october"
-    r"|november|december)\b|\d(st|nd|rd|th)\b|\bthe \w+(st|nd|rd|th)\b|\d[/-]\d")
+    r"|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b"
+    r"|\d(st|nd|rd|th)\b|\bthe \w+(st|nd|rd|th)\b|\d/\d|\d{4}-\d")
 
 # state now -> what the app may make of it
 MOVES = {
@@ -160,8 +162,13 @@ def days_to_weekday(day, said_day):
     weekday = weekday_in(said_day)
     if not weekday:
         return 0
-    first_day = store.now().date() + dt.timedelta(days=1)
+    today = store.now().date()
     given = dt.date.fromisoformat(day)
+    is_that_weekday = WEEKDAYS[given.weekday()] == weekday
+    if given == today and is_that_weekday and "next" not in said_day.lower():
+        # "Tonight, Tuesday at 7" on a Tuesday is today, not next week.
+        return 0
+    first_day = today + dt.timedelta(days=1)
     nearest = max(given - dt.timedelta(days=3), first_day)
     days_ahead = (WEEKDAYS.index(weekday) - nearest.weekday()) % 7
     return (nearest + dt.timedelta(days=days_ahead) - given).days

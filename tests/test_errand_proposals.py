@@ -88,7 +88,12 @@ class Weekdays(Case):
                 ("2027-01-01", "Thursday", "2026-12-31"),
                 ("2027-01-03", "Saturday", "2027-01-02"),
                 ("2026-01-05", "Monday", "2027-01-04"),
-                ("2026-12-29", "Tuesday", "2027-01-05"),
+                ("2026-12-29", "next Tuesday", "2027-01-05"),
+                ("2026-12-29", "tonight, Tuesday at 7", "2026-12-29"),
+                ("2026-12-29", "this Tuesday", "2026-12-29"),
+                ("2026-12-30", "next Tuesday 3-4pm", "2027-01-05"),
+                ("2027-01-05", "Monday, Jan 5", "2027-01-05"),
+                ("2027-01-05", "Monday, 2027-01-05", "2027-01-05"),
                 ("2026-12-30", "", "2026-12-30")):
             with self.subTest(given=given, weekday=weekday):
                 days = proposals.days_to_weekday(given, weekday)
