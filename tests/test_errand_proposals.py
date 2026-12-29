@@ -130,7 +130,13 @@ class Weekdays(Case):
                                 ("Friday to Sunday", "friday"), ("tomorrow", None),
                                 ("Tuesday at 3:30", "tuesday"), ("Friday the 8th", None),
                                 ("Friday the eighth", None), ("Friday, January 8", None),
-                                ("Friday 1/8", None), ("January 6", None), ("", None)):
+                                ("Friday 1/8", None), ("January 6", None), ("", None),
+                                ("the day after Tuesday", None),
+                                ("two days before next Friday", None),
+                                ("two days from Friday", None),
+                                ("Tuesday after next", None),
+                                ("Friday after lunch", "friday"),
+                                ("from Friday to Sunday", "friday")):
             with self.subTest(said_day=said_day):
                 self.assertEqual(proposals.weekday_in(said_day), right)
 

@@ -48,6 +48,11 @@ MOVES = {
     "failed": ("doing", "dropped"),
     "done": ("undone",),
 }
+# Words for a day that is only counted from a weekday, like "the day after
+# Tuesday" or "Tuesday after next". "Friday after lunch" is not one.
+A_DAY_COUNTED_FROM = re.compile(
+    r"\b(after|before|days? from) (next |this |the )*(mon|tue|wed|thu|fri|sat|sun)"
+    r"|\bafter next\b")
 
 
 class Refused(ValueError):
@@ -135,9 +140,10 @@ def corrected(given, right):
 
 def weekday_in(said_day):
     """"next Tuesday at 3" -> "tuesday", or None. In "Friday the 8th" the person
-    said the date too, and that counts more."""
-    said_day = said_day.lower()
-    if A_DATE.search(said_day):
+    said the date too, and that counts more. "The day after Tuesday" is not a
+    Tuesday, so there the model's own date stays."""
+    said_day = " ".join(said_day.lower().split())
+    if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
         return None
     for word in re.findall(r"[a-z]+", said_day):
         if word in WEEKDAYS:
