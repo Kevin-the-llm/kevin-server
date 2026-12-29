@@ -68,6 +68,73 @@ class Forms(Case):
         self.assertTrue(self.add().startswith("Not added. Five"))
 
 
+class Weekdays(Case):
+    """Today is Tuesday, December 29, 2026."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, store, "now", store.now)
+        tuesday = dt.datetime(2026, 12, 29, 12, 0).astimezone()
+        store.now = lambda: tuesday
+
+    def content_of(self, answer):
+        return store.proposal(ANN, self.id_of(answer))["content"]
+
+    def test_the_nearest_day_after_today_with_that_weekday_wins(self):
+        for given, weekday, right in (
+                ("2026-12-30", "Tuesday", "2027-01-05"),
+                ("2027-01-05", "tuesday", "2027-01-05"),
+                ("2027-01-12", "Tuesday", "2027-01-12"),
+                ("2027-01-01", "Thursday", "2026-12-31"),
+                ("2027-01-03", "Saturday", "2027-01-02"),
+                ("2026-01-05", "Monday", "2027-01-04"),
+                ("2026-12-29", "Tuesday", "2027-01-05"),
+                ("2026-12-30", "", "2026-12-30")):
+            with self.subTest(given=given, weekday=weekday):
+                days = proposals.days_to_weekday(given, weekday)
+                self.assertEqual(proposals.move_by_days(given, days), right)
+
+    def test_the_time_stays_and_the_end_moves_along(self):
+        content = self.content_of(self.add(
+            start="2026-12-30T15:00", end="2026-12-30T16:00", said_day="next Tuesday"))
+        self.assertEqual(content["start"], "2027-01-05T15:00")
+        self.assertEqual(content["end"], "2027-01-05T16:00")
+
+    def test_a_move_goes_to_the_weekday_they_said(self):
+        answer = proposals.move_event(ANN, "dentist", new_day="2027-01-01",
+                                      said_new_day="Thursday")
+        self.assertEqual(self.content_of(answer)["new_day"], "2026-12-31")
+        self.assertIn("The new day is Thursday, December 31, 2026. You counted wrong", answer)
+
+    def test_a_move_with_only_a_weekday_gets_its_date(self):
+        answer = proposals.move_event(ANN, "dentist", new_time="16:00",
+                                      said_new_day="Thursday")
+        content = self.content_of(answer)
+        self.assertEqual(content["new_day"], "2026-12-31")
+        self.assertEqual(content["new_time"], "16:00")
+
+    def test_kevin_hears_the_weekday_and_the_date(self):
+        self.assertIn('"Dentist", Wednesday, December 30, 2026 at 15:00,',
+                      self.add(start="2026-12-30T15:00"))
+        self.assertIn('"Dentist", Monday, January 4, 2027, to', self.add(start="2027-01-04"))
+        self.assertIn("Today is Tuesday, December 29, 2026.", self.add(start="2026-01-05"))
+
+    def test_kevin_hears_when_his_date_was_changed(self):
+        changed = self.add(start="2026-12-30T15:00", said_day="next Tuesday")
+        self.assertIn("The right day is Tuesday, January 5, 2027. Say that one.", changed)
+        kept = self.add(start="2027-01-05T15:00", said_day="next Tuesday")
+        self.assertNotIn("counted wrong", kept)
+
+    def test_the_weekday_comes_from_the_words_they_said(self):
+        for said_day, right in (("next Tuesday", "tuesday"), ("this Fri.", "friday"),
+                                ("Friday to Sunday", "friday"), ("tomorrow", None),
+                                ("Tuesday at 3:30", "tuesday"), ("Friday the 8th", None),
+                                ("Friday the eighth", None), ("Friday, January 8", None),
+                                ("Friday 1/8", None), ("January 6", None), ("", None)):
+            with self.subTest(said_day=said_day):
+                self.assertEqual(proposals.weekday_in(said_day), right)
+
+
 class MoveAndDelete(Case):
     def kept(self, answer):
         return store.proposal(ANN, self.id_of(answer))

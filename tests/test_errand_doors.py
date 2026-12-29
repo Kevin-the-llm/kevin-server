@@ -158,9 +158,9 @@ class PersonalTools(unittest.TestCase):
         self.addCleanup(setattr, owner, name, getattr(owner, name))
         setattr(owner, name, value)
 
-    def ask(self, email, secret="s3cret", start=None):
+    def ask(self, email, secret="s3cret", start=None, said_day=""):
         headers = {"X-MCP-Secret": secret, "X-User-Email": email}
-        return server.add_event("Dentist", start or self.start,
+        return server.add_event("Dentist", said_day, start or self.start,
                                 ctx=types.SimpleNamespace(headers=headers))
 
     def test_a_listed_person_gets_a_proposal_also_when_not_an_owner(self):
@@ -173,6 +173,7 @@ class PersonalTools(unittest.TestCase):
         self.assertIn("Added to Kevin's calendar", self.ask("owner.one@x"))
         self.assertEqual(self.home_assistant_events, ["Dentist"])
         self.assertTrue(self.ask("owner.one@x", start=self.start[:10]).startswith("Not added."))
+        self.assertIn("Dentist, Friday ", self.ask("owner.one@x", said_day="this Friday"))
         self.assertEqual(server.store.open_proposals("owner.one@x"), [])
 
     def test_nobody_else_can_ask(self):
@@ -185,7 +186,7 @@ class PersonalTools(unittest.TestCase):
         def ask_both(email, secret="s3cret"):
             headers = {"X-MCP-Secret": secret, "X-User-Email": email}
             ctx = types.SimpleNamespace(headers=headers)
-            return [server.move_event("dentist", new_time="16:00", ctx=ctx),
+            return [server.move_event("dentist", "", new_time="16:00", ctx=ctx),
                     server.delete_event("dentist", ctx=ctx)]
 
         self.assertEqual(ask_both("owner.one@x"), [server.NOT_FOR_YOU] * 2)
