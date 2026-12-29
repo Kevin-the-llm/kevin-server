@@ -6,6 +6,7 @@ person says yes in the app, so that no stranger can put things on their list.
 """
 import datetime as dt
 import re
+import uuid
 
 import proposals
 import store
@@ -83,7 +84,7 @@ def _add_at_once(person, title, form):
     """Puts a to-do in the person's own words on their list."""
     found = store.new_found_task(title, form.get("date"), form["source"], store.DONE)
     try:
-        _add(person, found)
+        _add(person, found, _key_of_today(person, found))
     except tasks.Missing:
         return 200, {"id": None}
     except tasks.Unavailable as problem:
@@ -110,10 +111,17 @@ def _problem_with(form):
     return None
 
 
-def _add(person, found):
-    """Puts it on the person's list. Its id is the key of the call, so a second yes
-    after a lost answer makes no second task."""
-    task_id = tasks.add(person, found["title"], found["day"], found["id"])
+def _key_of_today(person, found):
+    """The same key for the same to-do all day. When an answer gets lost, the inbox
+    sends the to-do again as a new one, and that must not make a second task."""
+    today = store.now().date().isoformat()
+    parts = (today, person, found["source"], found["title"], found["day"] or "")
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "\n".join(parts)))
+
+
+def _add(person, found, key):
+    """Puts it on the person's list. The same key again makes no second task."""
+    task_id = tasks.add(person, found["title"], found["day"], key)
     # The app's Undo reads the task's id in this row.
     store.log(person, "todo-added", found["title"], task_id)
 
@@ -127,7 +135,7 @@ def _answer(person, found, keep):
     if not store.move_found_task(person, found["id"], store.WAITING, store.DONE):
         return NOT_FOUND
     try:
-        _add(person, found)
+        _add(person, found, found["id"])
     except tasks.Unavailable as problem:
         store.move_found_task(person, found["id"], store.DONE, store.WAITING)
         if isinstance(problem, tasks.Missing):

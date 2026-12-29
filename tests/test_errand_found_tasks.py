@@ -32,6 +32,7 @@ class FoundTasks(unittest.TestCase):
             connection.execute("DELETE FROM found_tasks")
             connection.execute("DELETE FROM activity")
         self.added = []
+        self.keys = []
         self.problem = None
         self.now = NOW
         self.patch(tasks, "is_on", lambda: True)
@@ -44,6 +45,7 @@ class FoundTasks(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def add(self, person, title, day=None, key=None):
+        self.keys.append(key)
         if self.problem:
             raise self.problem
         self.added.append((person, title, day, key))
@@ -64,7 +66,8 @@ class FoundTasks(unittest.TestCase):
     def test_own_words_are_added_at_once_with_an_undo(self):
         status, answer = self.find("Call the vet", "person", date=None)
         self.assertEqual(status, 200)
-        self.assertEqual(self.added, [(ANN, "Call the vet", None, answer["id"])])
+        self.assertIsNotNone(answer["id"])
+        self.assertEqual([added[:3] for added in self.added], [(ANN, "Call the vet", None)])
         row = store.activity(ANN)[0]
         self.assertEqual((row["what"], row["detail"], row["errand"]),
                          ("todo-added", "Call the vet", "task-1"))
@@ -118,6 +121,16 @@ class FoundTasks(unittest.TestCase):
         self.problem = None
         self.assertEqual(self.find("Call the vet", "person")[0], 200)
         self.assertEqual(self.answer(found_id, True)[0], 200)
+
+    def test_a_lost_answer_makes_no_second_task(self):
+        self.problem = tasks.Unavailable("Kevin Tasks did not answer.")
+        self.find("Call the vet", "person")
+        self.problem = None
+        self.find("Call the vet", "person")
+        self.find("Call the dentist", "person")
+        self.find("Call the vet", "person", BEN)
+        self.assertEqual(self.keys[0], self.keys[1])
+        self.assertEqual(len(set(self.keys)), 3)
 
     def test_a_person_without_kevin_tasks(self):
         self.problem = tasks.Missing("no account")
