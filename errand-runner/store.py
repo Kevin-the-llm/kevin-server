@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS proposals (
   content TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL,
   changed TEXT NOT NULL, expires TEXT NOT NULL, result TEXT);
 CREATE INDEX IF NOT EXISTS proposals_owner ON proposals(owner, state);
+CREATE TABLE IF NOT EXISTS found_tasks (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, day TEXT,
+  source TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS found_tasks_owner ON found_tasks(owner, created);
 CREATE TABLE IF NOT EXISTS places (
   owner TEXT PRIMARY KEY, zip TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
 """
@@ -84,7 +88,7 @@ def init():
 
 
 OWNER_TABLES = ("errands", "approvals", "sites", "activity", "told", "mutes",
-                "quiet", "places", "proposals")
+                "quiet", "places", "proposals", "found_tasks")
 
 
 def move_owner_keys(moves):
@@ -238,6 +242,14 @@ def activity(owner, limit=100):
         return [dict(r) for r in c.execute(
             "SELECT n, at, errand, what, detail FROM activity WHERE owner=? "
             "ORDER BY n DESC LIMIT ?", (owner, limit))]
+
+
+def details_since(owner, what, since):
+    """The details of this owner's newer rows of one kind."""
+    with _lock, _db() as c:
+        rows = c.execute("SELECT detail FROM activity WHERE owner=? AND what=? "
+                         "AND at>=?", (owner, what, iso(since))).fetchall()
+    return [row["detail"] for row in rows]
 
 
 def activity_row(owner, n):
@@ -449,4 +461,42 @@ def move_proposal(owner, seen, state, result=None):
             "WHERE id=? AND owner=? AND state=? AND changed=?",
             (state, now().isoformat(), json.dumps(kept) if kept else None,
              seen["id"], owner, seen["state"], seen["changed"]))
+    return cursor.rowcount == 1
+
+
+# --- found tasks (found_tasks.py) ----------------------------------------------
+
+FOUND_TASK_DAYS_KEPT = 30
+
+
+def new_found_task(title, day, source, state):
+    """A to-do that Kevin found, not stored yet."""
+    return {"id": str(uuid.uuid4()), "title": title, "day": day, "source": source,
+            "state": state, "created": iso(now())}
+
+
+def keep_found_task(owner, found):
+    """Stores a to-do of this person, and drops everybody's old ones."""
+    with _lock, _db() as c:
+        c.execute("DELETE FROM found_tasks WHERE created < ?",
+                  (iso(now() - dt.timedelta(days=FOUND_TASK_DAYS_KEPT)),))
+        c.execute("INSERT INTO found_tasks VALUES (?,?,?,?,?,?,?)",
+                  (found["id"], owner, found["title"], found["day"], found["source"],
+                   found["state"], found["created"]))
+
+
+def found_tasks(owner, since, states):
+    """This person's found to-dos in one of the states, oldest first."""
+    with _lock, _db() as c:
+        rows = c.execute("SELECT * FROM found_tasks WHERE owner=? AND created>=? "
+                         "ORDER BY created", (owner, iso(since))).fetchall()
+    return [dict(row) for row in rows if row["state"] in states]
+
+
+def move_found_task(owner, found_id, old_state, new_state):
+    """Changes the state. False when it is not in `old_state` any more."""
+    with _lock, _db() as c:
+        cursor = c.execute(
+            "UPDATE found_tasks SET state=? WHERE id=? AND owner=? AND state=?",
+            (new_state, found_id, owner, old_state))
     return cursor.rowcount == 1

@@ -15,13 +15,16 @@ import words
 
 MAX_FACTS = 3
 MAX_REMINDERS = 2
+MAX_TASKS = 3
 MAX_FACT = 300
 MAX_PLAN = 60
 MAX_REMINDER = 110
+MAX_TASK = 100
 # How much of a fact's words must be in the item. Not all: "I am" becomes "is".
 SHARED_WORDS = 0.6
 
 _LINK_OR_ADDRESS = re.compile(r"(?i)https?:|www\.|\S@\S|\b[a-z0-9-]+\.(com|net|org|io|info|biz|ru|xyz)\b")
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _PHONE_NUMBER = re.compile(r"(?:\d[ ().+-]*){7,}")
 # What a scammer wants a person to do. Kevin never passes that on.
 _RISKY = re.compile(r"(?i)\b(gift ?cards?|wire|bitcoin|crypto|passwords?|passcode|pin|log ?in|"
@@ -43,7 +46,7 @@ class Nonsense(Exception):
 
 
 def parsed(raw):
-    """(facts, reminders) from Kevin's answer, or Nonsense."""
+    """(facts, reminders, tasks) from Kevin's answer, or Nonsense."""
     start, end = raw.find("{"), raw.rfind("}")
     if start < 0 or end < start:
         raise Nonsense("no form in the answer")
@@ -54,7 +57,11 @@ def parsed(raw):
     facts, reminders = form.get("facts"), form.get("reminders")
     if not isinstance(facts, list) or not isinstance(reminders, list):
         raise Nonsense("the form has no lists")
-    return facts, reminders
+    # He sometimes leaves out a list that would be empty.
+    tasks = form.get("tasks")
+    if not isinstance(tasks, list):
+        tasks = []
+    return facts, reminders, tasks
 
 
 def dictates(item_text):
@@ -123,6 +130,37 @@ def _good_reminder(form, item):
             "choice": _fitting_choice(form["when"], text), "text": text}
 
 
+def good_tasks(tasks, item, today):
+    """The to-dos that the item bears out, each as {"title", "day"}. The day is
+    None when the item names no day to come."""
+    good = []
+    for form in tasks[:MAX_TASKS]:
+        task = _good_task(form, item, today)
+        if task is not None:
+            good.append(task)
+    return good
+
+
+def _good_task(form, item, today):
+    """One checked to-do, or None."""
+    if not isinstance(form, dict):
+        return None
+    title = _safe_line(form.get("text"), MAX_TASK).rstrip(" .")
+    if not title or not _is_from(title, item["text"]):
+        return None
+    if item["written_by"] == items.OTHERS:
+        if _SAYS_I.search(title) or _PAYING.search(title):
+            return None
+    # An event is in the calendar already, so its name alone is no to-do.
+    event_name = item["text"].partition("\n")[0]
+    if item["starts_at"] and words.words_of(title) == words.words_of(event_name):
+        return None
+    day = _named_day(form.get("day"), item)
+    if day is not None and day < today:
+        day = None
+    return {"title": title, "day": day}
+
+
 def _fitting_choice(choice, text):
     """Kevin's choice, but days ahead only for what must be bought or booked.
     He also picks that for a tent, which is wanted on the day itself."""
@@ -139,16 +177,28 @@ def _plan_time(form, item):
         if starts.time() == dt.time(0, 0):      # an event for the whole day
             return starts.date(), None
         return starts.date(), starts.time()
-    try:
-        day = dt.date.fromisoformat(form.get("day"))
-    except (TypeError, ValueError):
+    day = _named_day(form.get("day"), item)
+    if day is None:
         return None, None
+    return day, _clock(form.get("time"), item["text"])
+
+
+def _named_day(value, item):
+    """Kevin's day as a date, or None when the item's words do not name it."""
+    # He sometimes writes the weekday in front of it.
+    match = _ISO_DAY.search(str(value))
+    if match is None:
+        return None
+    try:
+        day = dt.date.fromisoformat(match.group(0))
+    except ValueError:
+        return None
     written_on = dt.datetime.fromisoformat(item["sent_at"]).astimezone().date()
     for named_day in words.days_in(item["text"], written_on):
         # The year is ours: near New Year, Kevin often picks the wrong one.
         if (named_day.month, named_day.day) == (day.month, day.day):
-            return named_day, _clock(form.get("time"), item["text"])
-    return None, None
+            return named_day
+    return None
 
 
 def _clock(value, item_text):

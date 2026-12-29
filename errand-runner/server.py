@@ -36,6 +36,7 @@ import clock
 import discovery
 import effort
 import forecast
+import found_tasks
 import guard
 import ha
 import maps
@@ -660,7 +661,20 @@ class Api(http.server.BaseHTTPRequestHandler):
         who, no = person(self)
         if no:
             return self._send(401, {"error": no})
+        if path.startswith(found_tasks.SERVICE_PATH):
+            return self._send(*found_tasks.for_service(method, path, who, body))
         return self._send(*reminders.for_service(method, path, who, body))
+
+    def _answer_found_task(self, n):
+        """POST /api/found-tasks/<id>: the person's yes or no."""
+        account = self._account()
+        if not account:
+            return None
+        try:
+            form = json.loads(self.rfile.read(min(n, 4096)))
+        except ValueError:
+            form = None
+        return self._send(*found_tasks.for_app("POST", self.path, account, form))
 
     def _move_proposal(self, n):
         """POST /api/proposals/<id>: the app says what became of it."""
@@ -881,6 +895,11 @@ class Api(http.server.BaseHTTPRequestHandler):
             if not account:
                 return None
             return self._send(*proposals.for_app("GET", path, account))
+        if path == found_tasks.APP_PATH:
+            account = self._account()
+            if not account:
+                return None
+            return self._send(*found_tasks.for_app("GET", path, account))
         who = self._who()
         if not who:
             return None
@@ -958,6 +977,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._effort(n)
         if self.path.startswith("/api/proposals/"):
             return self._move_proposal(n)
+        if self.path.startswith(found_tasks.APP_PATH + "/"):
+            return self._answer_found_task(n)
         who = self._who()
         if not who:
             return None

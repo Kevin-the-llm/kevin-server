@@ -33,9 +33,10 @@ def is_on():
     return bool(TASKS_URL and os.environ.get("MCP_TRUSTED_SECRET", ""))
 
 
-def add(person, title, day=None):
-    """Makes a task on top of the person's default list. Returns its id."""
-    task = _ask("POST", PATH, person, {"title": title, "date": day})
+def add(person, title, day=None, key=None):
+    """Makes a task on top of the person's default list. Returns its id. The same
+    `key` again makes no second one."""
+    task = _ask("POST", PATH, person, {"title": title, "date": day}, key)
     return str(task["id"])
 
 
