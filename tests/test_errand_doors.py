@@ -563,6 +563,18 @@ class Routes(unittest.TestCase):
             self.assertEqual((status, json.loads(raw)), (200, {"think": True}))
         self.assertEqual(self.call("POST", "/api/effort", "nobody", easy)[0], 401)
 
+    def test_kevin_maps_can_ask_for_business_hours(self):
+        found = [{"title": "Oak Cafe", "text": "Daily 7-3", "url": "https://oak.example/"}]
+        ask = b'{"name": "Oak Cafe", "town": "Ames, IA"}'
+        with mock.patch.object(server.business, "find_hours", return_value=found) as find:
+            status, raw = self.call("POST", "/api/business-hours", "t-guest", ask)
+            self.assertEqual((status, json.loads(raw)), (200, {"results": found}))
+            find.assert_called_with(("Oak Cafe", "Ames, IA"), "guest")
+            self.assertEqual(self.call("POST", "/api/business-hours", "t-guest", b"[1]")[0], 400)
+            self.assertEqual(self.call("POST", "/api/business-hours", "nobody", ask)[0], 401)
+        # Without a web guard there is no search.
+        self.assertEqual(self.call("POST", "/api/business-hours", "t-guest", ask)[0], 502)
+
     def test_no_login_gets_401_and_a_bad_length_is_harmless(self):
         self.assertEqual(self.call("POST", "/api/voice/tts", "nobody")[0], 401)
         status, _ = self.call("POST", "/api/voice/tts", "t-guest", length=-1)

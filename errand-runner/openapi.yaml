@@ -389,6 +389,43 @@ paths:
                 properties:
                   think: {type: boolean}
         "401": {description: Sign in again.}
+  /api/business-hours:
+    post:
+      summary: What the web says about a business's opening hours.
+      description: >
+        For Kevin Maps, which has no internet of its own. Only the name and the
+        town go to the search engines, through the web guard. The answer is what
+        strangers wrote on the web, so the caller must not trust it. Nothing is
+        kept. Open to every signed-in account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, town]
+              properties:
+                name: {type: string}
+                town: {type: string, description: "Like Ames, IA."}
+      responses:
+        "200":
+          description: The first results; empty when nothing was found.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title: {type: string}
+                        text: {type: string}
+                        url: {type: string}
+        "400": {description: The name or the town is missing.}
+        "401": {description: Sign in again.}
+        "502": {description: No web search is set up, or it did not answer.}
   /api/voice/stt:
     post:
       summary: The words in one recorded sentence (speech to text).
