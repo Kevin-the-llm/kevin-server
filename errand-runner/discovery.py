@@ -12,6 +12,7 @@ Each address comes from this pod's settings, set by whoever runs Kevin:
     KEVIN_MAIL_URL      Kevin Email's mail service
     KEVIN_CALENDAR_URL  Kevin Calendar's service
     KEVIN_TASKS_URL     Kevin Tasks' service
+    KEVIN_MAPS_URL      Kevin Maps' service
     KEVIN_LINKS_URL     Kevin Texts' link previews
     KEVIN_SECURE_URL    Kevin Texts' secure chat relay
 
@@ -23,8 +24,8 @@ import urllib.parse
 PATH = "/.well-known/kevin"
 SETTINGS = {"errands": "KEVIN_ERRANDS_URL", "ntfy": "KEVIN_NTFY_URL",
             "mail": "KEVIN_MAIL_URL", "calendar": "KEVIN_CALENDAR_URL",
-            "tasks": "KEVIN_TASKS_URL", "links": "KEVIN_LINKS_URL",
-            "secure": "KEVIN_SECURE_URL"}
+            "tasks": "KEVIN_TASKS_URL", "maps": "KEVIN_MAPS_URL",
+            "links": "KEVIN_LINKS_URL", "secure": "KEVIN_SECURE_URL"}
 
 
 def clean_address(address):
