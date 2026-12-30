@@ -35,6 +35,19 @@ def for_phone(owner, now):
     return sorted(found, key=_time_of)
 
 
+def on_day(owner, day, time_zone):
+    """This person's reminders of one day, soonest first. Kevin sets some for
+    a day that is months away, which the phone's list does not have yet."""
+    found = []
+    for errand in store.of(owner, (store.LIVE, store.DONE)):
+        if errand["kind"] != "remind":
+            continue
+        at = dt.datetime.fromisoformat(errand["params"]["at"])
+        if at.astimezone(time_zone).date() == day:
+            found.append({"at": errand["params"]["at"], "text": errand["params"]["text"]})
+    return sorted(found, key=_time_of)
+
+
 def for_service(method, path, person, body):
     """(status, answer) for Kevin's inbox, which sets reminders for a person
     from what he read. `person` is already proven."""

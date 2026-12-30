@@ -118,11 +118,10 @@ def _spoken_start(start, now):
 def _reminder_lines(person, day, now):
     """The reminders that ring on that day."""
     lines = []
-    for reminder in reminders.for_phone(person, now):
+    for reminder in reminders.on_day(person, day, now.tzinfo):
         rings_at = dt.datetime.fromisoformat(reminder["at"]).astimezone(now.tzinfo)
-        if rings_at.date() == day:
-            lines.append("- %s reminder: %s" % (rings_at.strftime("%H:%M"),
-                                                _one_line(reminder["text"])))
+        lines.append("- %s reminder: %s" % (rings_at.strftime("%H:%M"),
+                                            _one_line(reminder["text"])))
     return lines
 
 
