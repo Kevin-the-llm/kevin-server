@@ -50,12 +50,14 @@ MOVES = {
     "failed": ("doing", "dropped"),
     "done": ("undone",),
 }
-# Words for a day that is only counted from a weekday, like "the day after
-# Tuesday" or "Tuesday after next". "Friday after lunch" is not one.
+# Words for a day that is only counted from another day, like "the day after
+# Tuesday" or "a week from today". "A week from Tuesday" is still a Tuesday.
 A_DAY_COUNTED_FROM = re.compile(
-    r"\b(after|before|(day|week|month)s? from) (next |this |the )*"
-    r"(mon|tue|wed|thu|fri|sat|sun|today|tonight)"
+    r"\b(after|before|days? from) (next |this |the )*(mon|tue|wed|thu|fri|sat|sun)"
+    r"|\b(after|before|(day|week|month)s? from) (today|tonight)\b"
     r"|\bafter next\b")
+# "Tonight at midnight" is on the next date. The night ends at this hour.
+NIGHT_ENDS = 5
 
 
 class Refused(ValueError):
@@ -158,14 +160,25 @@ def weekday_in(said_day):
 
 def says_today(said_day):
     """"tonight, Tuesday at 7" -> True. "A week from today" and "Friday, not
-    today" are other days."""
+    today" are other days, and so is "tomorrow, not today"."""
     said_day = " ".join(said_day.lower().split())
     if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
         return False
     weekday = weekday_in(said_day)
     if weekday and weekday != WEEKDAYS[store.now().weekday()]:
         return False
+    if "tomorrow" in said_day:
+        return False
     return re.search(r"\b(today|tonight)\b", said_day) is not None
+
+
+def is_later_this_night(start, said_day):
+    """"tonight at midnight" with tomorrow's date and 00:00 -> True."""
+    if "tonight" not in said_day.lower() or "T" not in start:
+        return False
+    begins = dt.datetime.fromisoformat(start)
+    tomorrow = store.now().date() + dt.timedelta(days=1)
+    return begins.date() == tomorrow and begins.hour < NIGHT_ENDS
 
 
 def days_to_weekday(start, said_day):
@@ -177,6 +190,8 @@ def days_to_weekday(start, said_day):
     today = now.date()
     given = dt.date.fromisoformat(start[:10])
     if says_today(said_day):
+        if is_later_this_night(start, said_day):
+            return 0
         return (today - given).days
     weekday = weekday_in(said_day)
     if not weekday:
@@ -255,7 +270,10 @@ def check_move(title, day, new_day, new_time, said_new_day=""):
     if not content["new_day"] and not content["new_time"]:
         raise Refused("There is no new day and no new time.")
     if content["new_day"]:
-        days = days_to_weekday(content["new_day"], said_new_day)
+        start = content["new_day"]
+        if content["new_time"]:
+            start += "T" + content["new_time"]
+        days = days_to_weekday(start, said_new_day)
         content["new_day"] = move_by_days(content["new_day"], days)
         check_when(content["new_day"], is_whole_day=True)
     return content
