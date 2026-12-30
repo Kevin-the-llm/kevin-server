@@ -1,9 +1,10 @@
-"""maps -- Kevin starts navigation in Google Maps on the person's own phone.
+"""maps -- Kevin opens the way to a place on the person's own phone.
 
 Like music.py: the server only checks the request and writes it in a fixed
 form. The first line of the answer is the form, as JSON; the Kevin app reads
-only that line and opens Google Maps on the same device. The second line is
-plain words for the model to pass on.
+only that line and opens Kevin Maps on the same device, or Google Maps on one
+without it. The second line is plain words for the model to pass on. The server
+does not know which app it is, so they name none.
 """
 import json
 import re
@@ -29,5 +30,5 @@ def navigate(destination, mode="driving"):
     if how not in MODES:
         how = "driving"
     form = json.dumps({"device": "maps", "do": "navigate", "to": place, "mode": how})
-    return form + "\nGoogle Maps on this phone now starts %s directions to: %s." % (
+    return form + "\nThe maps app on this phone now opens %s directions to: %s." % (
         MODES[how], place)
