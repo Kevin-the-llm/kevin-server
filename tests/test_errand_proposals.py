@@ -93,6 +93,13 @@ class Weekdays(Case):
                 ("2026-12-30", "tonight, Tuesday at 7", "2026-12-29"),
                 ("2027-01-05", "a week from today", "2027-01-05"),
                 ("2027-01-01", "Friday, not today", "2027-01-01"),
+                ("2026-12-30", "tomorrow, not today", "2026-12-30"),
+                ("2026-12-30", "tonight, not tomorrow", "2026-12-29"),
+                ("2027-01-13", "a week from Tuesday", "2027-01-12"),
+                ("2027-01-29", "a month from Tuesday", "2027-01-29"),
+                ("2026-12-30T00:00", "tonight at midnight", "2026-12-30T00:00"),
+                ("2026-12-30T00:30", "tonight at 12:30 am", "2026-12-30T00:30"),
+                ("2026-12-30T19:00", "tonight at 7", "2026-12-29T19:00"),
                 ("2027-01-08", "Friday the 8th, not tonight", "2027-01-08"),
                 ("2026-12-29", "this Tuesday", "2026-12-29"),
                 ("2026-12-29T15:00", "Tuesday at 3", "2026-12-29T15:00"),
@@ -127,6 +134,11 @@ class Weekdays(Case):
                                       said_new_day="today, Tuesday")
         self.assertEqual(self.content_of(answer)["new_day"], "2026-12-29")
 
+    def test_a_move_to_midnight_tonight_is_on_the_next_date(self):
+        answer = proposals.move_event(ANN, "party", new_time="00:00",
+                                      said_new_day="tonight at midnight")
+        self.assertEqual(self.content_of(answer)["new_day"], "2026-12-30")
+
     def test_kevin_hears_the_weekday_and_the_date(self):
         self.assertIn('"Dentist", Wednesday, December 30, 2026 at 15:00,',
                       self.add(start="2026-12-30T15:00"))
@@ -150,6 +162,7 @@ class Weekdays(Case):
                                 ("two days from Friday", None),
                                 ("Tuesday after next", None),
                                 ("Friday after lunch", "friday"),
+                                ("not Tuesday, Friday", "friday"),
                                 ("from Friday to Sunday", "friday")):
             with self.subTest(said_day=said_day):
                 self.assertEqual(proposals.weekday_in(said_day), right)
