@@ -53,6 +53,10 @@ Kevin also finds to-dos in what the inbox reads. One in the person's own words g
 to their list in Kevin Tasks at once. One in somebody else's words waits at
 `/api/found-tasks` for their yes in the Kevin app. Without `TASKS_URL` there are none.
 
+Kevin Maps knows where people go, so it has no way to the internet. When its map
+lacks a business's opening hours, it asks at `/api/business-hours`. Only the name
+and town of the business go to the search engines, through the web guard.
+
 A person's key is the whole email address: `jane@example.com` and
 `jane@other.example` are two people. An Open WebUI account that still waits
 for the admin's yes ("pending") is refused.
@@ -103,6 +107,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans for today are then in the summary of each person who turned on Kevin's memory there |
 | `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, and the morning summary has those of today |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
+| `WEB_GUARD_URL` | Optional: the web guard's address, like `http://web-guard:9210/mcp`. Kevin Maps can then ask for a business's opening hours (`/api/business-hours`). Only the name and town of the business go to the search engines |
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list (without `TASKS_URL`) and calendar in Home Assistant |
 | `VOICE_STT`, `VOICE_TTS` | Home Assistant's speech-to-text and Piper text-to-speech entities |
 | `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in the morning summary |

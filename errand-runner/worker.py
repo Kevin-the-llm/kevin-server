@@ -228,8 +228,15 @@ def _reader_lines(tool):
 
 
 def _mcp_lines(url, tool, extra, args=None):
+    """The lines of a tool's answer."""
+    text = mcp_text(url, tool, extra, args)
+    return [ln.strip(" -*") for ln in text.splitlines() if ln.strip(" -*")]
+
+
+def mcp_text(url, tool, extra, args=None):
+    """A tool's whole answer, or "" when it has none."""
     if not url:
-        return []
+        return ""
     hdr = dict({"Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream"}, **extra)
 
@@ -242,7 +249,8 @@ def _mcp_lines(url, tool, extra, args=None):
         r = urllib.request.urlopen(urllib.request.Request(
             url, data=json.dumps(body).encode(), headers=h), timeout=20)
         raw = r.read().decode("utf-8", "replace")
-        data = [ln[5:] for ln in raw.splitlines() if ln.startswith("data:")]
+        # Not splitlines(): it also cuts at odd characters inside an answer.
+        data = [ln[5:] for ln in raw.split("\n") if ln.startswith("data:")]
         try:
             return r.headers.get("Mcp-Session-Id"), json.loads(data[-1] if data else raw)
         except ValueError:
@@ -257,9 +265,8 @@ def _mcp_lines(url, tool, extra, args=None):
         pass
     _, res = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
         "name": tool, "arguments": args or {}}}, sid)
-    text = "".join(c.get("text", "") for c in
+    return "".join(c.get("text", "") for c in
                    (res.get("result") or {}).get("content", []))
-    return [ln.strip(" -*") for ln in text.splitlines() if ln.strip(" -*")]
 
 
 def run_one(e):

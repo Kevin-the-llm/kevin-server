@@ -20,6 +20,7 @@ Design rules this file keeps:
 """
 import datetime as dt
 import hmac
+import http.client
 import http.server
 import json
 import os
@@ -32,6 +33,7 @@ from mcp.server.mcpserver import Context, MCPServer
 
 import addons
 import apps
+import business
 import clock
 import discovery
 import effort
@@ -787,6 +789,26 @@ class Api(http.server.BaseHTTPRequestHandler):
         text = body.get("text") if isinstance(body, dict) else ""
         return self._send(200, {"think": effort.should_think(text)})
 
+    def _business_hours(self, n):
+        """POST /api/business-hours: what the web says about a business's hours,
+        for Kevin Maps, which has no internet of its own."""
+        account = self._account()
+        if not account:
+            return None
+        try:
+            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+        except ValueError:
+            body = None
+        question = business.read_question(body)
+        if question is None:
+            return self._send(400, {"error": "send {\"name\": \"...\", \"town\": \"...\"}"})
+        try:
+            found = business.find_hours(question, account)
+        except (OSError, http.client.HTTPException, ValueError) as x:
+            print("business hours: %s" % type(x).__name__, flush=True)
+            return self._send(502, {"error": "the web search did not answer"})
+        return self._send(200, {"results": found})
+
     def _voice(self, path, n):
         """The voice doors: speech to words, words to speech, and the voice
         Kevin speaks in. Open to every signed-in account; nothing behind them
@@ -986,6 +1008,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._quick(n, quick.answer_locked)
         if self.path.split("?")[0].rstrip("/") == "/api/effort":
             return self._effort(n)
+        if self.path == "/api/business-hours":
+            return self._business_hours(n)
         if self.path.startswith("/api/proposals/"):
             return self._move_proposal(n)
         if self.path.startswith(found_tasks.APP_PATH + "/"):
