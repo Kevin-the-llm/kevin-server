@@ -53,7 +53,8 @@ MOVES = {
 # Words for a day that is only counted from a weekday, like "the day after
 # Tuesday" or "Tuesday after next". "Friday after lunch" is not one.
 A_DAY_COUNTED_FROM = re.compile(
-    r"\b(after|before|days? from) (next |this |the )*(mon|tue|wed|thu|fri|sat|sun)"
+    r"\b(after|before|(day|week|month)s? from) (next |this |the )*"
+    r"(mon|tue|wed|thu|fri|sat|sun|today|tonight)"
     r"|\bafter next\b")
 
 
@@ -155,21 +156,36 @@ def weekday_in(said_day):
     return None
 
 
-def days_to_weekday(start, said_day):
-    """How many days to move `start`, so that it falls on the weekday that the
-    person said. The model often counts wrong from "next Tuesday" to a date.
-    The nearest such day after today wins. 0 = they said no weekday."""
+def says_today(said_day):
+    """"tonight, Tuesday at 7" -> True. "A week from today" and "Friday, not
+    today" are other days."""
+    said_day = " ".join(said_day.lower().split())
+    if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
+        return False
     weekday = weekday_in(said_day)
-    if not weekday:
-        return 0
+    if weekday and weekday != WEEKDAYS[store.now().weekday()]:
+        return False
+    return re.search(r"\b(today|tonight)\b", said_day) is not None
+
+
+def days_to_weekday(start, said_day):
+    """How many days to move `start`, so that it falls on today or on the
+    weekday that the person said. The model often counts wrong from "next
+    Tuesday" to a date. The nearest such day after today wins. 0 = they said
+    neither."""
     now = store.now().replace(tzinfo=None)
     today = now.date()
     given = dt.date.fromisoformat(start[:10])
+    if says_today(said_day):
+        return (today - given).days
+    weekday = weekday_in(said_day)
+    if not weekday:
+        return 0
     is_that_weekday = WEEKDAYS[given.weekday()] == weekday
     is_over = "T" in start and dt.datetime.fromisoformat(start) <= now
     if (given == today and is_that_weekday and not is_over
             and "next" not in said_day.lower()):
-        # "Tonight, Tuesday at 7" on a Tuesday is today, not next week.
+        # "Tuesday at 7", said on a Tuesday morning, can be today.
         return 0
     first_day = today + dt.timedelta(days=1)
     nearest = max(given - dt.timedelta(days=3), first_day)
@@ -231,8 +247,9 @@ def check_move(title, day, new_day, new_time, said_new_day=""):
     content = check_which_event(title, day)
     content["new_day"] = read_day(new_day, "new_day")
     content["new_time"] = read_clock(new_time, "new_time")
-    if weekday_in(said_new_day) and not content["new_day"]:
-        # Only the weekday came: start at tomorrow, and move on to that weekday.
+    names_a_day = weekday_in(said_new_day) or says_today(said_new_day)
+    if names_a_day and not content["new_day"]:
+        # Only the words came: start at tomorrow, and move to the day they name.
         tomorrow = store.now().date() + dt.timedelta(days=1)
         content["new_day"] = tomorrow.isoformat()
     if not content["new_day"] and not content["new_time"]:
