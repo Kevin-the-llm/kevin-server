@@ -174,6 +174,8 @@ class PersonalTools(unittest.TestCase):
         self.assertEqual(self.home_assistant_events, ["Dentist"])
         self.assertTrue(self.ask("owner.one@x", start=self.start[:10]).startswith("Not added."))
         self.assertIn("Dentist, Friday ", self.ask("owner.one@x", said_day="this Friday"))
+        self.assertIn("Dentist, Friday ", self.ask(
+            "owner.one@x", start=self.start + ":00-06:00", said_day="this Friday"))
         self.assertEqual(server.store.open_proposals("owner.one@x"), [])
 
     def test_nobody_else_can_ask(self):
