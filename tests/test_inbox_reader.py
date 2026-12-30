@@ -376,6 +376,12 @@ class Reading(unittest.TestCase):
         self.hear_of("Dinner with Dana", "", "t3")
         self.assertEqual(self.asked_about(), [])
 
+    def test_a_fact_is_not_asked_again_after_a_no(self):
+        self.take(an_item(self.TEXT), self.CAMPING)
+        self.kevin.drop_waiting_memory("alex@x", "m1")
+        self.take(an_item(self.TEXT, source_id="t2"), self.CAMPING)
+        self.assertEqual(self.asked_about(), [])
+
     def test_a_plan_that_moved_is_asked_about_with_its_new_time_only(self):
         self.hear_of("Dinner with Dana", "19:00", "t1")
         self.hear_of("Dinner with Dana", "20:00", "t2")

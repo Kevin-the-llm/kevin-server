@@ -160,23 +160,32 @@ def _is_unwanted(text, unwanted):
 
 
 def _ask_about_fact(owner, item, fact):
-    """Let the fact wait for the person's yes. A plan is asked about once: a
-    chat comes back to it many times, and a "no" must not be asked again."""
-    day, clock = timing.date_in(fact)
-    if day:
-        for earlier in store.facts_on(owner, day):
-            if not _is_same_plan(fact, earlier["plan"]):
-                continue
-            _day, earlier_clock = timing.date_in(earlier["plan"])
-            if clock in ("", earlier_clock):
-                return
-            # The plan moved, so the person is asked about the new time only.
-            kevin.drop_waiting_memory(owner, earlier["ref"])
-            store.forget_made(earlier["n"])
-    name = _waiting_name(owner, fact)
+    """Let the fact wait for the person's yes. They are asked once: a chat comes
+    back to one thing many times, and a "no" must not be asked again."""
+    name = _name_from_before(owner, fact) or _waiting_name(owner, fact)
     if name is None:
         name = kevin.add_memory(owner, fact, item["source"], item["written_by"])
-    store.remember_made(item, store.MEMORY, name, day, fact if day else "")
+    day, _clock = timing.date_in(fact)
+    store.remember_made(item, store.MEMORY, name, day, fact)
+
+
+def _name_from_before(owner, fact):
+    """The name of the memory that the person was asked about for this fact, or
+    None. The question about a plan that moved to another time is taken back."""
+    day, clock = timing.date_in(fact)
+    for earlier in store.facts_on(owner, day):
+        if not day:
+            if _says_the_same(fact, earlier["plan"]):
+                return earlier["ref"]
+            continue
+        if not _is_same_plan(fact, earlier["plan"]):
+            continue
+        _day, earlier_clock = timing.date_in(earlier["plan"])
+        if clock in ("", earlier_clock):
+            return earlier["ref"]
+        kevin.drop_waiting_memory(owner, earlier["ref"])
+        store.forget_made(earlier["n"])
+    return None
 
 
 def _is_same_plan(plan, other_plan):

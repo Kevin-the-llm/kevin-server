@@ -272,8 +272,8 @@ def reminders_on(owner, plan_day):
 
 
 def facts_on(owner, plan_day):
-    """The plans of that day that this person was asked about, whatever they
-    answered."""
+    """The facts for that day that this person was asked about, whatever they
+    answered. The day is "" for a fact without one."""
     return _made_on(owner, MEMORY, plan_day)
 
 
