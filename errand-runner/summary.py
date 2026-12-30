@@ -17,14 +17,12 @@ else with a reminder or a plan today gets only their own. With Kevin Tasks, each
 person gets their own to-dos of today and the late ones in place of that list.
 """
 import datetime as dt
-import json
-import os
 import traceback
-import urllib.request
 
 import addons
 import ha
 import nudges
+import plans
 import push
 import reminders
 import store
@@ -37,9 +35,6 @@ MOST_LINES = 8
 MOST_LETTERS = 120
 MADE = "summary-made"
 
-# Kevin Calendar's own service in the cluster. Unset: no plans from there.
-CALENDAR_URL = os.environ.get("CALENDAR_URL", "").rstrip("/")
-MAX_ANSWER_BYTES = 1024 * 1024
 
 
 def morning_of(person, now):
@@ -100,10 +95,10 @@ def household(now):
 
 def write(person, now, shared):
     """This person's summary, or "" when there is nothing to say."""
-    plans = [candidate for candidate in shared if "start" in candidate]
-    plans += own_plans(person, now) + own_reminders(person, now)
-    plans += own_tasks(person, now)
-    plans.sort(key=lambda candidate: candidate["start"])
+    todays = [candidate for candidate in shared if "start" in candidate]
+    todays += own_plans(person, now) + own_reminders(person, now)
+    todays += own_tasks(person, now)
+    todays.sort(key=lambda candidate: candidate["start"])
     coming = [candidate for candidate in shared if "start" not in candidate]
     coming += nudges.candidates(now, [], [], [],
                                 _safely(lambda: worker.personal_facts(person)))
@@ -112,7 +107,7 @@ def write(person, now, shared):
     weather, is_weather_news = weather_lines(_safely(worker.World(person).forecast), now)
 
     muted = store.mutes(person)
-    things = _without_muted(plans + coming, muted)
+    things = _without_muted(todays + coming, muted)
     weather = _without_muted(weather, muted)
     if not things and not (weather and is_weather_news):
         return ""
@@ -149,26 +144,9 @@ def plan(title, start, now):
 def own_plans(person, now):
     """Today's plans in this person's Kevin Calendar. The calendar gives none
     until they turn on Kevin's memory there."""
-    secret = os.environ.get("MCP_TRUSTED_SECRET", "")
-    if not CALENDAR_URL or not secret:
-        return []
-    answers = _safely(lambda: _ask_calendar(person, now, secret))
+    answers = _safely(lambda: plans.ask_calendar(person, now.date()))
     found = [plan(answer.get("title"), answer.get("start"), now) for answer in answers]
     return [candidate for candidate in found if candidate]
-
-
-def _ask_calendar(person, now, secret):
-    """The person's plans for today, as Kevin Calendar answers them."""
-    request = urllib.request.Request(
-        "%s/v1/service/plans?day=%s" % (CALENDAR_URL, now.date().isoformat()),
-        headers={"X-MCP-Secret": secret, "X-User-Email": person})
-    # The address is fixed config (env), not user input.
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-    with urllib.request.urlopen(request, timeout=20) as response:
-        plans = json.loads(response.read(MAX_ANSWER_BYTES))["plans"]
-    if not isinstance(plans, list):
-        return []
-    return [answer for answer in plans if isinstance(answer, dict)]
 
 
 def own_tasks(person, now):
