@@ -1,4 +1,4 @@
-"""The navigate tool only fills in a fixed form; the app opens Google Maps."""
+"""The navigate tool only fills in a fixed form; the app opens the maps app."""
 import json
 import os
 import sys

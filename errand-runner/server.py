@@ -466,7 +466,7 @@ def control_music(action: str, ctx: Context = None) -> str:
 
 @mcp.tool()
 def navigate(destination: str, mode: str = "driving", ctx: Context = None) -> str:
-    """Start turn-by-turn directions in Google Maps on the phone the user
+    """Open turn-by-turn directions in the maps app on the phone the user
     talks to you from. Use it when the user asks to navigate, to get
     directions, or to take them somewhere. `destination` is the place as the
     user said it, made clear enough to find: an address, a business with its
