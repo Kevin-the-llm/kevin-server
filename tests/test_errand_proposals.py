@@ -92,6 +92,8 @@ class Weekdays(Case):
                 ("2026-12-29", "tonight, Tuesday at 7", "2026-12-29"),
                 ("2026-12-30", "tonight, Tuesday at 7", "2026-12-29"),
                 ("2027-01-05", "a week from today", "2027-01-05"),
+                ("2027-01-01", "Friday, not today", "2027-01-01"),
+                ("2027-01-08", "Friday the 8th, not tonight", "2027-01-08"),
                 ("2026-12-29", "this Tuesday", "2026-12-29"),
                 ("2026-12-29T15:00", "Tuesday at 3", "2026-12-29T15:00"),
                 ("2026-12-29T09:00", "Tuesday at 9", "2027-01-05T09:00"),

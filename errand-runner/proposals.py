@@ -157,9 +157,13 @@ def weekday_in(said_day):
 
 
 def says_today(said_day):
-    """"tonight, Tuesday at 7" -> True. "A week from today" is another day."""
+    """"tonight, Tuesday at 7" -> True. "A week from today" and "Friday, not
+    today" are other days."""
     said_day = " ".join(said_day.lower().split())
-    if A_DAY_COUNTED_FROM.search(said_day):
+    if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
+        return False
+    weekday = weekday_in(said_day)
+    if weekday and weekday != WEEKDAYS[store.now().weekday()]:
         return False
     return re.search(r"\b(today|tonight)\b", said_day) is not None
 
