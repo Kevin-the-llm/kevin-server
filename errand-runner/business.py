@@ -58,8 +58,12 @@ def read_results(answer):
         items = json.loads(answer)["results"]
     except (ValueError, KeyError, TypeError):
         return []
+    if not isinstance(items, list):
+        return []
     results = []
     for item in items[:MOST_RESULTS]:
+        if not isinstance(item, dict):
+            continue
         address = str(item.get("url") or "")
         if address.startswith(("https://", "http://")):
             results.append({"title": str(item.get("title") or "")[:MAX_TEXT],

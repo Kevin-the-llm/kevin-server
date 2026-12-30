@@ -48,7 +48,8 @@ class FindHours(unittest.TestCase):
         self.assertEqual(arguments["query"], "Ames Library Ames, IA opening hours")
 
     def test_nothing_found_is_no_error(self):
-        for answer in ("", "No results found", '{"error": "x"}', '{"results": []}'):
+        for answer in ("", "No results found", '{"error": "x"}', '{"results": []}',
+                       '{"results": null}', '{"results": {}}', '{"results": ["x"]}'):
             with self.subTest(answer=answer):
                 self.assertEqual(self.find(answer)[0], [])
 
