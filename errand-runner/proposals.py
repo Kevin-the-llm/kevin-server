@@ -53,7 +53,8 @@ MOVES = {
 # Words for a day that is only counted from another day, like "the day after
 # Tuesday" or "a week from today". "A week from Tuesday" is still a Tuesday.
 A_DAY_COUNTED_FROM = re.compile(
-    r"\b(after|before|days? from) (next |this |the )*(mon|tue|wed|thu|fri|sat|sun)"
+    r"\b(after|before|(day|month)s? from) (next |this |the )*"
+    r"(mon|tue|wed|thu|fri|sat|sun)"
     r"|\b(after|before|(day|week|month)s? from) (today|tonight)\b"
     r"|\bafter next\b")
 # "Tonight at midnight" is on the next date. The night ends at this hour.
@@ -143,11 +144,18 @@ def corrected(given, right):
             "Say that one." % (given.strip()[:10], weekday_and_date(right[:10])))
 
 
+def plain_words(said_day):
+    """Small letters, single spaces, and no day that they turned down:
+    "Tonight,  not tomorrow" -> "tonight, "."""
+    said_day = " ".join(said_day.lower().split())
+    return re.sub(r"\bnot (on |next |this )*[a-z]+", "", said_day)
+
+
 def weekday_in(said_day):
     """"next Tuesday at 3" -> "tuesday", or None. In "Friday the 8th" the person
     said the date too, and that counts more. "The day after Tuesday" is not a
     Tuesday, so there the model's own date stays."""
-    said_day = " ".join(said_day.lower().split())
+    said_day = plain_words(said_day)
     if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
         return None
     for word in re.findall(r"[a-z]+", said_day):
@@ -161,7 +169,7 @@ def weekday_in(said_day):
 def says_today(said_day):
     """"tonight, Tuesday at 7" -> True. "A week from today" and "Friday, not
     today" are other days, and so is "tomorrow, not today"."""
-    said_day = " ".join(said_day.lower().split())
+    said_day = plain_words(said_day)
     if A_DATE.search(said_day) or A_DAY_COUNTED_FROM.search(said_day):
         return False
     weekday = weekday_in(said_day)
@@ -174,7 +182,7 @@ def says_today(said_day):
 
 def is_later_this_night(start, said_day):
     """"tonight at midnight" with tomorrow's date and 00:00 -> True."""
-    if "tonight" not in said_day.lower() or "T" not in start:
+    if "tonight" not in plain_words(said_day) or "T" not in start:
         return False
     begins = dt.datetime.fromisoformat(start)
     tomorrow = store.now().date() + dt.timedelta(days=1)

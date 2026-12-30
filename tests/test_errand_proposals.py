@@ -94,7 +94,9 @@ class Weekdays(Case):
                 ("2027-01-05", "a week from today", "2027-01-05"),
                 ("2027-01-01", "Friday, not today", "2027-01-01"),
                 ("2026-12-30", "tomorrow, not today", "2026-12-30"),
+                ("2026-12-30", "tonight, not tomorrow", "2026-12-29"),
                 ("2027-01-13", "a week from Tuesday", "2027-01-12"),
+                ("2027-01-29", "a month from Tuesday", "2027-01-29"),
                 ("2026-12-30T00:00", "tonight at midnight", "2026-12-30T00:00"),
                 ("2026-12-30T00:30", "tonight at 12:30 am", "2026-12-30T00:30"),
                 ("2026-12-30T19:00", "tonight at 7", "2026-12-29T19:00"),
@@ -160,6 +162,7 @@ class Weekdays(Case):
                                 ("two days from Friday", None),
                                 ("Tuesday after next", None),
                                 ("Friday after lunch", "friday"),
+                                ("not Tuesday, Friday", "friday"),
                                 ("from Friday to Sunday", "friday")):
             with self.subTest(said_day=said_day):
                 self.assertEqual(proposals.weekday_in(said_day), right)
