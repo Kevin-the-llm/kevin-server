@@ -92,6 +92,9 @@ def _fact_sentence(form, item):
     if item["written_by"] == items.OTHERS:
         if _SAYS_I.search(text) or _PAYING.search(text):
             return ""
+    # An event is in the calendar already, so its name alone is nothing to ask about.
+    if _is_event_name(text, item):
+        return ""
     if not form.get("day"):
         return text
     day, clock = _plan_time(form, item)
@@ -152,13 +155,20 @@ def _good_task(form, item, today):
         if _SAYS_I.search(title) or _PAYING.search(title):
             return None
     # An event is in the calendar already, so its name alone is no to-do.
-    event_name = item["text"].partition("\n")[0]
-    if item["starts_at"] and words.words_of(title) == words.words_of(event_name):
+    if _is_event_name(title, item):
         return None
     day = _named_day(form.get("day"), item)
     if day is not None and day < today:
         day = None
     return {"title": title, "day": day}
+
+
+def _is_event_name(text, item):
+    """True when the text only says what the event is called."""
+    if not item["starts_at"]:
+        return False
+    event_name = item["text"].partition("\n")[0]
+    return words.words_of(text) == words.words_of(event_name)
 
 
 def _fitting_choice(choice, text):

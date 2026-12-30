@@ -268,10 +268,21 @@ def forget_made(n):
 
 def reminders_on(owner, plan_day):
     """This person's reminders for plans on that day."""
+    return _made_on(owner, REMINDER, plan_day)
+
+
+def facts_on(owner, plan_day):
+    """The facts for that day that this person was asked about, whatever they
+    answered. The day is "" for a fact without one."""
+    return _made_on(owner, MEMORY, plan_day)
+
+
+def _made_on(owner, kind, plan_day):
+    """What came of this person's items for that day."""
     with _Database() as database:
         rows = database.execute(
             "SELECT * FROM made WHERE owner=? AND kind=? AND plan_day=?",
-            (owner, REMINDER, plan_day)).fetchall()
+            (owner, kind, plan_day)).fetchall()
     return [dict(row) for row in rows]
 
 

@@ -25,6 +25,8 @@ MAX_READ = 6000
 DAYS_LISTED = 15            # today and two weeks
 # This share of a reminder's words in one the person did not want makes it alike.
 ALIKE = 0.6
+# Higher, because "Rex has a vet appointment" and "Mia has a vet appointment" are two.
+SAME_PLAN = 0.75
 
 # In a chat, Kevin does these at once with his tools. They are no to-do he found.
 ASKS_KEVIN = re.compile(r"(?i)\b(remind|to-?dos?|tasks?|lists?|timer|alarm)\b")
@@ -61,17 +63,22 @@ facts: new things about this person, their family or their pets. One short sente
 what the item says.
   text: the fact, mostly in the item's own words. When this person wrote the item, write it as
         they would, with "I" and "my". When somebody else wrote it, never use "I" or "my": use
-        the name it is about, or for this person only the thing, like "Dentist appointment"
-  day, time: only for an appointment, like in reminders. Then leave them out of the text. For
-        anything else both are ""
+        the name it is about, or for this person only the thing, like "Dentist appointment" or
+        "Dinner with Tom"
+  day, time: only for an appointment or a plan, like in reminders. Then leave them out of the
+        text. For anything else both are ""
   important: true for what would do harm or trouble if it was forgotten, or what stays true for
         months: an appointment with a vet, doctor, dentist, school or office, an allergy, an
         illness, a medicine, a school, a job, a birthday, where family or a friend lives, what
         somebody loves or cannot stand, also food.
+        Also true for a plan with other people on a named day still to come, however small:
+        dinner, a game, a visit, a trip. An invitation this person did not turn down counts.
+        Not when the item is from the calendar, because the plan is already there.
         false for what soon does not matter: something ordered, bought, delivered or returned,
-        a chore, a meal, a visit to a shop, a small plan, a mood
+        a chore, a meal alone or at home, a visit to a shop, a mood
 Examples: "Rex has a vet appointment": true. "Sam is allergic to peanuts": true. "My
-brother Tom lives in Boston now": true. "I hate olives": true. "I ordered patio furniture":
+brother Tom lives in Boston now": true. "I hate olives": true. "Tom: Bowling tonight at 7?"
+and "Me: sure": "Bowling with Tom", with today and 19:00, true. "I ordered patio furniture":
 false. "The parcel comes on Friday": false.
 Adverts, news, small talk and what you already know are not facts. What this person asks Kevin
 to remember is already saved, so leave it out. What they still have to do is a task, not a
@@ -107,11 +114,8 @@ def read(owner, item, now):
         return
     _take_back(owner, item)
     for fact in facts:
-        # Looked up after _take_back, which removes this item's earlier facts.
-        name = _waiting_name(owner, fact)
-        if name is None:
-            name = kevin.add_memory(owner, fact, item["source"], item["written_by"])
-        store.remember_made(item, store.MEMORY, name)
+        # After _take_back, which removes this item's earlier facts.
+        _ask_about_fact(owner, item, fact)
     for reminder in reminders:
         _set_reminder(owner, item, reminder, now)
     for task in tasks:
@@ -153,6 +157,45 @@ def _is_unwanted(text, unwanted):
         if text_words and len(shared) >= ALIKE * len(text_words):
             return True
     return False
+
+
+def _ask_about_fact(owner, item, fact):
+    """Let the fact wait for the person's yes. They are asked once: a chat comes
+    back to one thing many times, and a "no" must not be asked again."""
+    name = _name_from_before(owner, fact) or _waiting_name(owner, fact)
+    if name is None:
+        name = kevin.add_memory(owner, fact, item["source"], item["written_by"])
+    day, _clock = timing.date_in(fact)
+    store.remember_made(item, store.MEMORY, name, day, fact)
+
+
+def _name_from_before(owner, fact):
+    """The name of the memory that the person was asked about for this fact, or
+    None. The question about a plan that moved to another time is taken back."""
+    day, clock = timing.date_in(fact)
+    for earlier in store.facts_on(owner, day):
+        if not day:
+            if _says_the_same(fact, earlier["plan"]):
+                return earlier["ref"]
+            continue
+        if not _is_same_plan(fact, earlier["plan"]):
+            continue
+        _day, earlier_clock = timing.date_in(earlier["plan"])
+        if clock in ("", earlier_clock):
+            return earlier["ref"]
+        kevin.drop_waiting_memory(owner, earlier["ref"])
+        store.forget_made(earlier["n"])
+    return None
+
+
+def _is_same_plan(plan, other_plan):
+    """True when two plans of one day are likely one: "Dinner with Dana" and
+    "Dinner at Rosa's with Dana"."""
+    plan_words = words.words_of(timing.without_date(plan))
+    other_words = words.words_of(timing.without_date(other_plan))
+    shared = plan_words & other_words
+    fewest = min(len(plan_words), len(other_words))
+    return fewest > 0 and len(shared) >= SAME_PLAN * fewest
 
 
 def _waiting_name(owner, fact):
@@ -230,14 +273,23 @@ def _take_back(owner, item):
     """Undo what an earlier version of this item led to. Memories and to-dos the
     person has already stay theirs."""
     for made in store.made_from(item):
-        # This row stays, so that a changed item does not bring the to-do again.
+        # An answered question keeps its row, so that a changed item does not
+        # ask it again.
         if made["kind"] == store.TASK and not kevin.drop_waiting_task(owner, made["ref"]):
+            continue
+        if made["kind"] == store.MEMORY and not _take_back_memory(owner, made):
             continue
         if made["kind"] == store.REMINDER:
             kevin.cancel_reminder(owner, made["ref"])
-        elif made["kind"] == store.MEMORY and not store.is_made_by_another(made):
-            kevin.drop_waiting_memory(owner, made["ref"])
         store.forget_made(made["n"])
+
+
+def _take_back_memory(owner, made):
+    """True when the question about this fact is gone, or belongs to another
+    item now. False when the person answered it."""
+    if store.is_made_by_another(made):
+        return True
+    return kevin.drop_waiting_memory(owner, made["ref"])
 
 
 def _set_reminder(owner, item, reminder, now):

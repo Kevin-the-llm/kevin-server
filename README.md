@@ -180,10 +180,11 @@ short form. Code checks it against the item (`inbox/answer.py`), works out the
 time (`inbox/timing.py`), and sends facts to `memory-mcp`, and reminders and to-dos
 to `errand-runner`. Without all of the reader's settings, items only wait.
 
-Kevin also judges if a fact is important enough to keep, like a vet appointment
-or an allergy. An important one waits in `memory-mcp` until the person says yes,
-also when it comes from their own words. The rest, like an order of patio
-furniture, is dropped, and nobody is asked. "Remember that..." in a chat does not
+Kevin also judges if a fact is important enough to keep, like a vet appointment,
+an allergy, or a plan with other people. An important one waits in
+`memory-mcp` until the person says yes, also when it comes from their own words. They
+are asked once, and about a plan again only when its time changes. The rest, like an
+order of patio furniture, is dropped, and nobody is asked. "Remember that..." in a chat does not
 come through here and is saved at once.
 
 `inbox/try_reader.py` tries made-up items, hostile ones too, on the real model and

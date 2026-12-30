@@ -273,7 +273,10 @@ class FakeKevin:
         return name
 
     def drop_waiting_memory(self, owner, name):
+        if name in self.dropped:
+            return False
         self.dropped.append(name)
+        return True
 
     def add_task(self, owner, title, day, source, written_by):
         task_id = "k%d" % len(self.asked)
@@ -356,6 +359,58 @@ class Reading(unittest.TestCase):
         self.take(an_item(self.TEXT), self.CAMPING)
         self.take(an_item(self.TEXT, source_id="t2"), self.CAMPING)
         self.assertEqual(len(self.kevin.saved), 1)
+
+    def hear_of(self, plan, time, source_id):
+        """A text on Friday with a plan for Saturday, and Kevin's form for it."""
+        fact = a_fact(plan, day="2027-01-09", time=time)
+        item = an_item("%s on Saturday at 7 PM, or 8 PM" % plan, source_id=source_id)
+        self.take(item, json.dumps({"facts": [fact], "reminders": []}))
+
+    def asked_about(self):
+        """What waits for the person's yes now."""
+        return [memory["content"] for memory in self.kevin.waiting_memories("alex@x")]
+
+    def test_a_plan_is_asked_about_once_also_after_a_no(self):
+        self.hear_of("Dinner with Dana", "19:00", "t1")
+        self.assertEqual(self.asked_about(),
+                         ["Dinner with Dana (Saturday, January 9, 2027, 7 PM)"])
+        self.kevin.drop_waiting_memory("alex@x", "m1")
+        self.hear_of("Dinner at Rosa with Dana", "19:00", "t2")
+        self.hear_of("Dinner with Dana", "", "t3")
+        self.assertEqual(self.asked_about(), [])
+
+    def test_a_fact_is_not_asked_again_after_a_no(self):
+        self.take(an_item(self.TEXT), self.CAMPING)
+        self.kevin.drop_waiting_memory("alex@x", "m1")
+        self.take(an_item(self.TEXT, source_id="t2"), self.CAMPING)
+        self.assertEqual(self.asked_about(), [])
+
+    def test_a_changed_item_does_not_ask_again_after_a_no(self):
+        for words in ("", "ok", "see you there"):
+            self.take(an_item(self.TEXT + words), self.CAMPING)
+            self.kevin.drop_waiting_memory("alex@x", "m1")
+            self.assertEqual(self.asked_about(), [], words)
+        self.hear_of("Dinner with Dana", "19:00", "t5")
+        self.kevin.drop_waiting_memory("alex@x", "m4")
+        self.hear_of("Dinner with Dana", "19:00", "t5")
+        self.assertEqual(self.asked_about(), [])
+
+    def test_a_plan_that_moved_is_asked_about_with_its_new_time_only(self):
+        self.hear_of("Dinner with Dana", "19:00", "t1")
+        self.hear_of("Dinner with Dana", "20:00", "t2")
+        self.assertEqual(self.asked_about(),
+                         ["Dinner with Dana (Saturday, January 9, 2027, 8 PM)"])
+
+    def test_two_plans_of_one_day_are_two(self):
+        self.hear_of("Rex has a vet appointment", "19:00", "t1")
+        self.hear_of("Mia has a vet appointment", "19:00", "t2")
+        self.assertEqual(len(self.asked_about()), 2)
+
+    def test_the_name_of_an_event_is_no_fact(self):
+        item = an_item("Dinner with Dana", source="calendar", starts_at=local(SATURDAY, 19))
+        fact = a_fact("Dinner with Dana", day="2027-01-09", time="19:00")
+        self.take(item, json.dumps({"facts": [fact], "reminders": []}))
+        self.assertEqual(self.asked_about(), [])
 
     def test_a_changed_item_that_says_the_same_still_asks(self):
         self.take(an_item(self.TEXT), self.CAMPING)
