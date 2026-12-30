@@ -160,8 +160,8 @@ class KevinCalendar(SummaryTest):
         super().setUp()
         self.requests = []
         self.answer = {"plans": [{"title": "Piano", "start": "2026-11-14T15:00:00-06:00"}]}
-        self.patch(summary, "CALENDAR_URL", "http://calendar.invalid")
-        self.patch(summary.urllib.request, "urlopen", self.open_url)
+        self.patch(summary.plans, "CALENDAR_URL", "http://calendar.invalid")
+        self.patch(summary.plans.urllib.request, "urlopen", self.open_url)
         patcher = mock.patch.dict(os.environ, {"MCP_TRUSTED_SECRET": "secret"})
         patcher.start()
         self.addCleanup(patcher.stop)

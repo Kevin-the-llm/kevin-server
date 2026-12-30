@@ -40,6 +40,10 @@ is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
 gets the voice doors and its own reminders ("remind me at 5"). The app reads the
 coming reminders from `/api/reminders` and sets alarms on the phone.
 
+When a person asks about a day, Kevin looks it up with `list_plans`: their Kevin
+Calendar, their reminders and their memories with that date. Of a plan that still
+waits for their yes, he only says that there is one.
+
 Kevin can also ask to add, move or delete an event in a person's own calendar in
 Kevin Calendar. The errand runner only keeps that proposal, at `/api/proposals`. The
 Kevin app reads it and changes the calendar with the person's own login, so this
@@ -104,13 +108,13 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `SUMMARY_HOUR` | When the morning summary comes for a person without quiet hours, default `6`. Everybody else gets it when their quiet hours end |
 | `CALENDAR_ACTION_PEOPLE` | Comma-separated email addresses of the people whose calendar Kevin may change, through the Kevin app. Their phones need an app that knows proposals. Empty means nobody, and an owner's events go to Kevin's own calendar in Home Assistant |
 | `MAIL_ACTION_PEOPLE` | Comma-separated email addresses of the people Kevin may write emails for. Nothing is sent before their tap in the Kevin app, which must know these emails. Empty means nobody |
-| `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans for today are then in the summary of each person who turned on Kevin's memory there |
+| `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans are then in the morning summary and in Kevin's answer to "do I have plans today?", for each person who turned on Kevin's memory there |
 | `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, and the morning summary has those of today |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
 | `WEB_GUARD_URL` | Optional: the web guard's address, like `http://web-guard:9210/mcp`. Kevin Maps can then ask for a business's opening hours (`/api/business-hours`). Only the name and town of the business go to the search engines |
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list (without `TASKS_URL`) and calendar in Home Assistant |
 | `VOICE_STT`, `VOICE_TTS` | Home Assistant's speech-to-text and Piper text-to-speech entities |
-| `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in the morning summary |
+| `MEMORY_URL`, `MEMORY_READER_URL` | memory-mcp, full and read-only, for dated memories in the morning summary and in a day's plans |
 | `MCP_READER_SECRET` | Optional: the read-only memory copy's secret, when it has one |
 | `PUSH_TOPICS_FILE`, `PUSH_DRY_RUN` | Each person's ntfy topic. Dry run is on until set to `0` |
 | `QUIET_FROM`, `QUIET_TO` | The household's quiet hours |
