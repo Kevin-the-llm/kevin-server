@@ -90,6 +90,8 @@ class Weekdays(Case):
                 ("2026-01-05", "Monday", "2027-01-04"),
                 ("2026-12-29", "next Tuesday", "2027-01-05"),
                 ("2026-12-29", "tonight, Tuesday at 7", "2026-12-29"),
+                ("2026-12-30", "tonight, Tuesday at 7", "2026-12-29"),
+                ("2027-01-05", "a week from today", "2027-01-05"),
                 ("2026-12-29", "this Tuesday", "2026-12-29"),
                 ("2026-12-29T15:00", "Tuesday at 3", "2026-12-29T15:00"),
                 ("2026-12-29T09:00", "Tuesday at 9", "2027-01-05T09:00"),
@@ -119,6 +121,9 @@ class Weekdays(Case):
         content = self.content_of(answer)
         self.assertEqual(content["new_day"], "2026-12-31")
         self.assertEqual(content["new_time"], "16:00")
+        answer = proposals.move_event(ANN, "dentist", new_time="16:00",
+                                      said_new_day="today, Tuesday")
+        self.assertEqual(self.content_of(answer)["new_day"], "2026-12-29")
 
     def test_kevin_hears_the_weekday_and_the_date(self):
         self.assertIn('"Dentist", Wednesday, December 30, 2026 at 15:00,',
