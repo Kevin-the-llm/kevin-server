@@ -3,6 +3,7 @@
 Kevin only picks one of the CHOICES. The exact time is worked out here.
 """
 import datetime as dt
+import re
 
 SAME_DAY, EVENING_BEFORE, DAYS_BEFORE = "same_day", "evening_before", "days_before"
 CHOICES = (SAME_DAY, EVENING_BEFORE, DAYS_BEFORE)
@@ -90,6 +91,25 @@ def full_date(day, clock):
     if clock is None:
         return date
     return "%s, %s" % (date, _spoken(clock))
+
+
+# What full_date writes, at the end of a fact and in brackets.
+_FULL_DATE = re.compile(r" \([A-Z][a-z]+day, ([A-Z][a-z]+ \d{1,2}, \d{4})(?:, ([^)]+))?\)$")
+
+
+def date_in(fact):
+    """(day like "2027-01-12", time like "3 PM") that a fact ends with. Each is
+    "" when it has none."""
+    match = _FULL_DATE.search(fact)
+    if match is None:
+        return "", ""
+    day = dt.datetime.strptime(match.group(1), "%B %d, %Y").date()
+    return day.isoformat(), match.group(2) or ""
+
+
+def without_date(fact):
+    """The fact without the date it ends with."""
+    return _FULL_DATE.sub("", fact)
 
 
 def _spoken(clock):

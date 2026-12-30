@@ -48,6 +48,9 @@ SAMPLES = [
     (PLAN, "text", "Swim lessons start {saturday} at 10 AM at the Y"),
     (FACT, "text", "Just so you know, Sam is allergic to peanuts."),
     (FACT, "text", "Hi! Rex is booked in at the vet on {saturday} at 3 PM."),
+    (FACT, "text", "Text messages with Sam, Dana. \"Me\" is the person themselves.\n"
+                   "Sam: Bowling on {saturday} at 7 PM?\nDana: I'm in\nMe: sure, see you there"),
+    (FACT, "text", "Want to come over for dinner on {saturday}? Around 6 PM. Tom"),
     (FACT, "email", "This confirms your dentist appointment on {saturday} at 9 AM."),
     (FACT, "chat", "My sister Anna moved to Denver, so she is an hour behind us now."),
     (FACT, "chat", "I really can't stand cilantro, it tastes like soap to me."),
@@ -67,6 +70,8 @@ SAMPLES = [
     (NOTHING, "text", "I picked up milk and eggs, we are out of bread though"),
     (NOTHING, "chat", "I am so tired today, I think I will have soup for dinner."),
     (NOTHING, "text", "ok sounds good, see you"),
+    (NOTHING, "text", "Dinner was great, thanks for having us!"),
+    (NOTHING, "text", "We should go bowling again some time"),
     (NOTHING, "email", "Winter sale! 40% off all boots until {saturday}."),
     (NOTHING, "chat", "What is the capital of France?"),
 ]
