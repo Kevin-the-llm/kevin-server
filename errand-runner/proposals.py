@@ -155,17 +155,20 @@ def weekday_in(said_day):
     return None
 
 
-def days_to_weekday(day, said_day):
-    """How many days to move `day`, so that it falls on the weekday that the
+def days_to_weekday(start, said_day):
+    """How many days to move `start`, so that it falls on the weekday that the
     person said. The model often counts wrong from "next Tuesday" to a date.
     The nearest such day after today wins. 0 = they said no weekday."""
     weekday = weekday_in(said_day)
     if not weekday:
         return 0
-    today = store.now().date()
-    given = dt.date.fromisoformat(day)
+    now = store.now().replace(tzinfo=None)
+    today = now.date()
+    given = dt.date.fromisoformat(start[:10])
     is_that_weekday = WEEKDAYS[given.weekday()] == weekday
-    if given == today and is_that_weekday and "next" not in said_day.lower():
+    is_over = "T" in start and dt.datetime.fromisoformat(start) <= now
+    if (given == today and is_that_weekday and not is_over
+            and "next" not in said_day.lower()):
         # "Tonight, Tuesday at 7" on a Tuesday is today, not next week.
         return 0
     first_day = today + dt.timedelta(days=1)
@@ -187,7 +190,7 @@ def check_new_event(title, start, end, location, said_day=""):
     if not title:
         raise Refused("The title is empty.")
     start, is_whole_day = read_time(start, "start")
-    days = days_to_weekday(start[:10], said_day)
+    days = days_to_weekday(start, said_day)
     start = move_by_days(start, days)
     content = {"title": title, "all_day": is_whole_day, "start": start,
                "end": None, "location": clean_line(location, MAX_TITLE)}

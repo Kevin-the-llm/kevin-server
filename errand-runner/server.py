@@ -326,7 +326,7 @@ def add_event(title: str, said_day: str, start: str, end: str = "",
     try:
         t0 = dt.datetime.fromisoformat(start.strip())
         t1 = dt.datetime.fromisoformat(end.strip()) if end.strip() else None
-        days = proposals.days_to_weekday(t0.date().isoformat(), said_day)
+        days = proposals.days_to_weekday(t0.isoformat(), said_day)
     except ValueError:
         return "Not added. Times must look like 2026-12-01T17:00."
     if t1 and t1 <= t0:
