@@ -324,9 +324,12 @@ def add_event(title: str, said_day: str, start: str, end: str = "",
     if "T" not in start:
         return "Not added. Kevin's own calendar needs a start time."
     try:
-        t0 = dt.datetime.fromisoformat(start.strip())
-        t1 = dt.datetime.fromisoformat(end.strip()) if end.strip() else None
-        days = proposals.days_to_weekday(t0.date().isoformat(), said_day)
+        # The model may add an offset like "-06:00". Only the clock time counts.
+        t0 = dt.datetime.fromisoformat(start.strip()).replace(tzinfo=None)
+        t1 = None
+        if end.strip():
+            t1 = dt.datetime.fromisoformat(end.strip()).replace(tzinfo=None)
+        days = proposals.days_to_weekday(t0.isoformat(), said_day)
     except ValueError:
         return "Not added. Times must look like 2026-12-01T17:00."
     if t1 and t1 <= t0:
