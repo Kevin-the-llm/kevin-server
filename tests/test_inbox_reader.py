@@ -273,7 +273,10 @@ class FakeKevin:
         return name
 
     def drop_waiting_memory(self, owner, name):
+        if name in self.dropped:
+            return False
         self.dropped.append(name)
+        return True
 
     def add_task(self, owner, title, day, source, written_by):
         task_id = "k%d" % len(self.asked)
@@ -380,6 +383,16 @@ class Reading(unittest.TestCase):
         self.take(an_item(self.TEXT), self.CAMPING)
         self.kevin.drop_waiting_memory("alex@x", "m1")
         self.take(an_item(self.TEXT, source_id="t2"), self.CAMPING)
+        self.assertEqual(self.asked_about(), [])
+
+    def test_a_changed_item_does_not_ask_again_after_a_no(self):
+        for words in ("", "ok", "see you there"):
+            self.take(an_item(self.TEXT + words), self.CAMPING)
+            self.kevin.drop_waiting_memory("alex@x", "m1")
+            self.assertEqual(self.asked_about(), [], words)
+        self.hear_of("Dinner with Dana", "19:00", "t5")
+        self.kevin.drop_waiting_memory("alex@x", "m4")
+        self.hear_of("Dinner with Dana", "19:00", "t5")
         self.assertEqual(self.asked_about(), [])
 
     def test_a_plan_that_moved_is_asked_about_with_its_new_time_only(self):

@@ -273,14 +273,23 @@ def _take_back(owner, item):
     """Undo what an earlier version of this item led to. Memories and to-dos the
     person has already stay theirs."""
     for made in store.made_from(item):
-        # This row stays, so that a changed item does not bring the to-do again.
+        # An answered question keeps its row, so that a changed item does not
+        # ask it again.
         if made["kind"] == store.TASK and not kevin.drop_waiting_task(owner, made["ref"]):
+            continue
+        if made["kind"] == store.MEMORY and not _take_back_memory(owner, made):
             continue
         if made["kind"] == store.REMINDER:
             kevin.cancel_reminder(owner, made["ref"])
-        elif made["kind"] == store.MEMORY and not store.is_made_by_another(made):
-            kevin.drop_waiting_memory(owner, made["ref"])
         store.forget_made(made["n"])
+
+
+def _take_back_memory(owner, made):
+    """True when the question about this fact is gone, or belongs to another
+    item now. False when the person answered it."""
+    if store.is_made_by_another(made):
+        return True
+    return kevin.drop_waiting_memory(owner, made["ref"])
 
 
 def _set_reminder(owner, item, reminder, now):

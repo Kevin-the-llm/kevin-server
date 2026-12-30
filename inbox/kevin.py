@@ -104,8 +104,15 @@ def add_memory(owner, content, source, written_by):
 
 
 def drop_waiting_memory(owner, name):
-    """Take back a memory that still waits. One the person kept stays."""
-    _call_or_gone("POST", _memory_address(name), {"keep": False}, _as(owner))
+    """Take back a memory that still waits -> True. False when the person said
+    yes or no to it: then it stays as it is."""
+    try:
+        _call("POST", _memory_address(name), {"keep": False}, _as(owner))
+    except urllib.error.HTTPError as problem:
+        if problem.code != 404:
+            raise
+        return False
+    return True
 
 
 def quiet_hours(owner):
