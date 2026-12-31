@@ -30,7 +30,7 @@ NOTHING_FOUND = ("Nothing found for %s. Only if the person says that a plan is m
                  "their calendar only while \"Kevin's memory\" is on in Kevin Calendar, and plans "
                  "from texts only from the chats they switched on in Kevin Texts.")
 WAITING = ("Found but not confirmed: %d for this day. Tell the person to open the Memories "
-           "page, where it waits for their yes.")
+           "page in Kevin's settings, where it waits for their yes.")
 
 
 def ask_calendar(person, day):
