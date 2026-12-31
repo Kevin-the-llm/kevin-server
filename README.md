@@ -110,6 +110,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `MAIL_ACTION_PEOPLE` | Comma-separated email addresses of the people Kevin may write emails for. Nothing is sent before their tap in the Kevin app, which must know these emails. Empty means nobody |
 | `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans are then in the morning summary and in Kevin's answer to "do I have plans today?", for each person who turned on Kevin's memory there |
 | `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, and the morning summary has those of today |
+| `MAPS_URL` | Optional: Kevin Maps' service in the cluster (0.31.0 or newer, with `KEVINMAPS_SERVICE_SECRET`). Kevin can then look up an address or a business, for each person who may use Kevin Maps. The Kevin app shows it as a card, and asks Kevin Maps itself for the route from the phone |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
 | `WEB_GUARD_URL` | Optional: the web guard's address, like `http://web-guard:9210/mcp`. Kevin Maps can then ask for a business's opening hours (`/api/business-hours`). Only the name and town of the business go to the search engines |
 | `ERRAND_TODO`, `ERRAND_CALENDAR` | Kevin's own to-do list (without `TASKS_URL`) and calendar in Home Assistant |
