@@ -102,9 +102,9 @@ def _ask(method, path, person, body=None, key=None):
         if error.code == 404:
             raise Missing("It is not there, or this person has not opened "
                           "Kevin Tasks yet.") from None
-        raise Unavailable("Kevin Tasks refused it (%d)." % error.code) from None
+        raise Unavailable("The to-do list refused it (%d)." % error.code) from None
     except (OSError, ValueError):
-        raise Unavailable("Kevin Tasks did not answer.") from None
+        raise Unavailable("The to-do list did not answer.") from None
 
 
 def write_line(task):

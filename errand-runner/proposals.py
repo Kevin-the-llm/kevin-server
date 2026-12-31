@@ -298,7 +298,7 @@ def expires_at(content):
 def propose(who, kind, content, words):
     """Keeps it, and returns the tool's answer: the form, then plain words."""
     if len(store.open_proposals(who)) >= MAX_OPEN:
-        raise Refused("Five things already wait for an answer in the Kevin app.")
+        raise Refused("Five things already wait for this person's answer.")
     proposal_id = store.add_proposal(who, kind, content, expires_at(content))
     form = json.dumps({"device": "proposal", "id": proposal_id})
     return "%s\n%s" % (form, words)
@@ -311,10 +311,10 @@ def add_event(who, title, start, end="", location="", said_day=""):
         when = weekday_and_date(content["start"][:10])
         if not content["all_day"]:
             when += " at " + content["start"][11:]
-        words = ("The Kevin app now adds \"%s\", %s, to this person's calendar, "
-                 "or asks them first when other people see that calendar. A card "
-                 "in the app shows it. Say in one short sentence what you are "
-                 "adding, with this date. Do not say that it is done."
+        words = ("You are now adding \"%s\", %s, to this person's calendar. When "
+                 "other people see that calendar, a card asks them first. Say in "
+                 "one short sentence what you are adding, with this date. Do not "
+                 "say that it is done."
                  % (content["title"], when))
         words += corrected(start, content["start"])
         return propose(who, "event_add", content, words)
@@ -326,7 +326,7 @@ def move_event(who, title, day="", new_day="", new_time="", said_new_day=""):
     """The answer of the move_event tool, or a refusal that starts with "Not"."""
     try:
         content = check_move(title, day, new_day, new_time, said_new_day)
-        words = looks_for(content, "moves")
+        words = looks_for(content, "move")
         if content["new_day"]:
             words += " The new day is %s." % weekday_and_date(content["new_day"])
             words += corrected(new_day, content["new_day"])
@@ -340,21 +340,22 @@ def delete_event(who, title, day=""):
     "Not"."""
     try:
         content = check_which_event(title, day)
-        return propose(who, "event_delete", content, looks_for(content, "deletes"))
+        return propose(who, "event_delete", content, looks_for(content, "delete"))
     except Refused as x:
         return "Not deleted. %s" % x
 
 
-def looks_for(content, does):
-    """What Kevin hears after he asked for a move or a delete."""
-    return ("The Kevin app now looks for \"%s\" in this person's calendar and "
-            "%s it, or asks them first when several events fit or other people "
-            "see that calendar. A card in the app shows it. Say in one short "
-            "sentence what you asked for. Do not say that it is done."
-            % (content["title"], does))
+def looks_for(content, action):
+    """What Kevin hears after he asked for a move or a delete. The words are
+    about him: when they name an app, he says that another app does it."""
+    return ("You are now looking for \"%s\" in this person's calendar to %s it. "
+            "When several events fit or other people see that calendar, a card "
+            "asks them first. Say in one short sentence what you are doing. Do "
+            "not say that it is done."
+            % (content["title"], action))
 
 
-EMAIL_WAITS = ("The email waits on a card in the Kevin app. Nothing is sent until "
+EMAIL_WAITS = ("The email waits on a card in this chat. Nothing is sent until "
                "the person taps Send. Ask them to check it.")
 
 
