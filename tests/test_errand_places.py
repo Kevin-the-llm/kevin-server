@@ -122,6 +122,19 @@ class PlacesTest(unittest.TestCase):
         with self.assertRaisesRegex(places.Unavailable, "Say which"):
             places.look_up("alex@x", " ", THURSDAY)
 
+    def test_an_answer_of_another_shape_is_told_in_words(self):
+        no_phone = a_place("Oak Dental")
+        del no_phone["phone"]
+        for place in ("Oak Dental", no_phone, a_place("Oak Dental", hours=[[[480, 720]]])):
+            self.answer = {"place": place}
+            with self.assertRaisesRegex(places.Unavailable, "did not answer"):
+                places.look_up("alex@x", "Oak Dental", THURSDAY)
+
+    def test_lists_can_be_empty_values(self):
+        self.answer = {"place": HOUSE, "at_address": None, "nearby": None, "others": None}
+        form, _ = self.look_up()
+        self.assertEqual((form["at_address"], form["nearby"]), ([], []))
+
     def test_is_off_without_kevin_maps(self):
         self.assertTrue(places.is_on())
         self.patch(places, "MAPS_URL", "")

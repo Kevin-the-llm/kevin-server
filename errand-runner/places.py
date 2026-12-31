@@ -69,8 +69,13 @@ def look_up(person, text, now):
     answer = ask_maps(person, question)
     if not answer.get("place"):
         return NOT_FOUND
-    form = make_form(answer)
-    return "%s\n%s" % (json.dumps(form, separators=(",", ":")), describe(form, answer, now))
+    try:
+        form = make_form(answer)
+        words = describe(form, answer, now)
+    # Kevin Maps is updated on its own, so its answer can have another shape.
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        raise Unavailable("The map did not answer. Say so.") from None
+    return "%s\n%s" % (json.dumps(form, separators=(",", ":")), words)
 
 
 def make_form(answer):
@@ -86,8 +91,8 @@ def make_form(answer):
         "latitude": place["latitude"],
         "longitude": place["longitude"],
         "hours": place.get("hours"),
-        "at_address": [short_form(other) for other in answer.get("at_address", [])],
-        "nearby": [short_form(other) for other in answer.get("nearby", [])],
+        "at_address": [short_form(other) for other in answer.get("at_address") or []],
+        "nearby": [short_form(other) for other in answer.get("nearby") or []],
     }
 
 
@@ -121,7 +126,7 @@ def describe(form, answer, now):
     elif is_business:
         lines.append(NO_HOURS)
     others = []
-    for other in answer.get("others", []):
+    for other in answer.get("others") or []:
         others.append(say_place(one_line(other["name"]), "", write_address(other)))
     if others:
         lines.append("If they meant another one: %s." % "; ".join(others))
