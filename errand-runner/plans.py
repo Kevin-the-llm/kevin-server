@@ -22,15 +22,15 @@ MAX_ANSWER_BYTES = 1024 * 1024
 MAX_LETTERS = 200
 MOST_LISTED = 30
 
-CALENDAR_IS_AWAY = ("Kevin Calendar did not answer, so plans can be missing. Tell the "
+CALENDAR_IS_AWAY = ("The calendar did not answer, so plans can be missing. Tell the "
                     "person that.")
 MEMORY_IS_AWAY = "The memories did not answer, so plans can be missing. Tell the person that."
 # Kevin Calendar gives the same empty answer for "no plans" and "not allowed".
-NOTHING_FOUND = ("Nothing found for %s. If the person expected a plan here: Kevin sees their "
-                 "Kevin Calendar only while \"Kevin's memory\" is on in that app, and plans "
+NOTHING_FOUND = ("Nothing found for %s. Only if the person says that a plan is missing: you see "
+                 "their calendar only while \"Kevin's memory\" is on in Kevin Calendar, and plans "
                  "from texts only from the chats they switched on in Kevin Texts.")
 WAITING = ("Found but not confirmed: %d for this day. Tell the person to open the Memories "
-           "page in the Kevin app, where it waits for their yes.")
+           "page, where it waits for their yes.")
 
 
 def ask_calendar(person, day):

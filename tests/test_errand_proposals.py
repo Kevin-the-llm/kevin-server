@@ -212,6 +212,19 @@ class MoveAndDelete(Case):
             self.assertEqual(set(json.loads(form)), {"device", "id"})
             self.assertIn("Do not say that it is done.", words)
 
+    def test_kevin_hears_of_no_app(self):
+        """He repeats these words, and then sounds like a helper of the app."""
+        answers = [self.add(),
+                   proposals.move_event(ANN, "dentist", new_day=self.day),
+                   proposals.delete_event(ANN, "dentist"),
+                   proposals.write_email(ANN, "Sam", "", "Hello"),
+                   proposals.reply_email(ANN, "Lee", "", "Yes")]
+        # Five wait now, so this one is refused.
+        answers.append(self.add())
+        self.assertTrue(answers[-1].startswith("Not added."))
+        for answer in answers:
+            self.assertNotRegex(answer, r"\bapp\b")
+
 
 class Emails(Case):
     def kept(self, answer):
