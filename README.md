@@ -45,7 +45,10 @@ still gets it in the Kevin app.
 
 When a person asks about a day, Kevin looks it up with `list_plans`: their Kevin
 Calendar, their reminders and their memories with that date. Of a plan that still
-waits for their yes, he only says that there is one.
+waits for their yes, he only says that there is one. When they ask when something is,
+he searches their Kevin Calendar with `find_plans`. Both see the calendar only while
+"Kevin's memory" is on in Kevin Calendar, and Kevin says so when it is off. The search
+needs Kevin Calendar 0.30.0.
 
 Kevin can also ask to add, move or delete an event in a person's own calendar in
 Kevin Calendar. The errand runner only keeps that proposal, at `/api/proposals`. The

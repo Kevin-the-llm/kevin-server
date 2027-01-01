@@ -61,11 +61,12 @@ class RoutineTest(unittest.TestCase):
             for table in ("errands", "activity", "quiet"):
                 connection.execute("DELETE FROM " + table)
         self.plans = {}
+        self.access = "on"
         self.sent_to_model = []
         self.answer = "A calm week. Piano is on Monday."
         self.patch(server, "TRUSTED_SECRET", SECRET)
         self.patch(store, "now", lambda: SATURDAY_NOON)
-        self.patch(routines.plans, "ask_calendar", self.calendar)
+        self.patch(routines.plans, "_read_calendar", self.calendar)
         self.patch(routines.plans, "_memories_on", lambda _person, _day: [])
         self.patch(routines.plans.ha, "events", lambda _start, _end: [])
         self.patch(routines.worker.World, "forecast", lambda _world: [RAIN])
@@ -78,10 +79,10 @@ class RoutineTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def calendar(self, _person, day):
+    def calendar(self, _person, _call, query):
         if isinstance(self.plans, Exception):
             raise self.plans
-        return self.plans.get(day.isoformat(), [])
+        return self.plans.get(query["day"], []), self.access
 
     def ollama(self, request, timeout):
         self.sent_to_model.append(json.loads(request.data))

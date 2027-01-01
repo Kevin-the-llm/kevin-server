@@ -124,7 +124,8 @@ def look_ahead(owner, now, day_count):
             found = [line for line in found if not _is_over(line, now)]
         lines.append("%s:" % day.strftime("%A %Y-%m-%d"))
         lines += found or ["- no plans"]
-        if problems:
+        # Who keeps the calendar from Kevin need not hear it after every routine.
+        if problems and problems != [plans.CALENDAR_IS_OFF]:
             is_complete = False
     last_day = now.date() + dt.timedelta(days=day_count - 1)
     try:
