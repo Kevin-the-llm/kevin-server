@@ -66,6 +66,16 @@ Kevin Maps knows where people go, so it has no way to the internet. When its map
 lacks a business's opening hours, it asks at `/api/business-hours`. Only the name
 and town of the business go to the search engines, through the web guard.
 
+"Send debug log" in Kevin Texts sends its log to `/api/debug-logs`, after the person
+read it. Any signed-in account may send one. Each log is one text file in the
+`debug-logs` folder beside `ERRAND_DB`, and the newest 50 stay. No model reads them, and
+no app can read them back. To see the newest one in the cluster:
+
+```sh
+kubectl -n kevin exec deploy/kevin-errand-runner -- \
+  sh -c 'cat "/data/debug-logs/$(ls /data/debug-logs | tail -1)"'
+```
+
 A person's key is the whole email address: `jane@example.com` and
 `jane@other.example` are two people. An Open WebUI account that still waits
 for the admin's yes ("pending") is refused.
