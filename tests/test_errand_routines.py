@@ -128,6 +128,23 @@ class SettingUp(RoutineTest):
                 self.assertIn("Not set up", self.create(**wrong))
         self.assertEqual(store.of("alex@x"), [])
 
+    def test_a_plain_reminder_is_sent_to_the_right_tool(self):
+        for reminder in ("remind me to take my pills", "Please remind Sam and me to call Mom",
+                         "Reminder to water the plants", "remind me that the bins go out",
+                         "tell me to drink water"):
+            with self.subTest(reminder):
+                self.assertIn("create_errand", self.create(request=reminder))
+        self.assertEqual(store.of("alex@x"), [])
+        for routine in ("remind me of my plans for the week", "remind me what to pack",
+                        "tell me what to wear", "tell me something fun to do",
+                        "tell me to bring a jacket if it is cold",
+                        "remind me to take an umbrella if it will rain",
+                        "remind me of events that need tickets",
+                        "remind me of anything to bring",
+                        "look at the week and remind me to pack what I need"):
+            with self.subTest(routine):
+                self.assertIn("Set up", self.create(request=routine))
+
     def test_only_owners_may_have_one(self):
         self.assertEqual(self.create(ctx=self.caller("kid@x")), server.NOT_FOR_YOU)
         self.assertEqual(self.create(ctx=self.caller(secret="guess")), server.NOT_PROVEN)

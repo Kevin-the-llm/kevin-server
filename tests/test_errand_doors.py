@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import time
 import types
 import unittest
@@ -574,6 +575,25 @@ class Routes(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/business-hours", "nobody", ask)[0], 401)
         # Without a web guard there is no search.
         self.assertEqual(self.call("POST", "/api/business-hours", "t-guest", ask)[0], 502)
+
+    def test_any_signed_in_account_can_send_a_debug_log(self):
+        log = b'{"app": "Kevin Texts", "log": "Errors\\nNone"}'
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(server.debug_logs, "FOLDER", folder):
+                self.assertEqual(self.call("POST", "/api/debug-logs", "t-guest", log)[0], 200)
+                self.assertEqual(self.call("POST", "/api/debug-logs", "nobody", log)[0], 401)
+                for body in (b"[1]", b"not json", b'{"app": "Kevin Texts"}', b""):
+                    self.assertEqual(
+                        self.call("POST", "/api/debug-logs", "t-guest", body)[0], 400)
+                too_long = server.debug_logs.MAX_BODY + 1
+                self.assertEqual(
+                    self.call("POST", "/api/debug-logs", "t-guest", length=too_long)[0], 413)
+                self.assertEqual(len(os.listdir(folder)), 1)
+            in_the_way = os.path.join(folder, "a-file")
+            with open(in_the_way, "w", encoding="utf-8"):
+                pass
+            with mock.patch.object(server.debug_logs, "FOLDER", in_the_way):
+                self.assertEqual(self.call("POST", "/api/debug-logs", "t-guest", log)[0], 500)
 
     def test_no_login_gets_401_and_a_bad_length_is_harmless(self):
         self.assertEqual(self.call("POST", "/api/voice/tts", "nobody")[0], 401)

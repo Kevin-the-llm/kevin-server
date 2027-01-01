@@ -36,6 +36,7 @@ import apps
 import ask_inbox as inbox_questions
 import business
 import clock
+import debug_logs
 import discovery
 import effort
 import forecast
@@ -249,9 +250,10 @@ def create_routine(request: str, time: str, weekdays: list[str] | None = None,
     """Save a request that you do again and again at a set time, and send the
     person the result. Use it when they want to hear from you regularly about
     something you have to look up or write ("every Sunday at 5, give me a look at
-    the week", "each weekday at 7 tell me what to wear"). For a fixed sentence at
-    a set time ("remind me every Friday to take the bins out") it is the wrong
-    tool.
+    the week", "each weekday at 7 tell me what to wear"). Never use it when they
+    want to be reminded of something that they do themselves ("remind me every
+    weekday at 7 to take my pills", "every morning at 9, tell me to drink water"):
+    that is create_errand with kind remind, also when it repeats.
 
     When it runs you see only their calendar, to-dos, reminders, memories and the
     weather. You cannot search the web, read email or change anything then, so
@@ -1041,6 +1043,24 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._send(502, {"error": "the web search did not answer"})
         return self._send(200, {"results": found})
 
+    def _keep_debug_log(self, n):
+        """POST /api/debug-logs: a log that the person read and sent from an
+        app. Open to every signed-in account: anybody's app can have a bug."""
+        account = self._account()
+        if not account:
+            return None
+        if n > debug_logs.MAX_BODY:
+            return self._send(413, {"error": "the log is too long"})
+        try:
+            name = debug_logs.keep(account, json.loads(self.rfile.read(n)))
+        except ValueError as x:
+            return self._send(400, {"error": str(x)})
+        except OSError as x:
+            print("debug log not kept: %s" % type(x).__name__, flush=True)
+            return self._send(500, {"error": "the log could not be kept"})
+        print("debug log kept: %s" % name, flush=True)
+        return self._send(200, {"ok": True})
+
     def _voice(self, path, n):
         """The voice doors: speech to words, words to speech, and the voice
         Kevin speaks in. Open to every signed-in account; nothing behind them
@@ -1242,6 +1262,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._effort(n)
         if self.path == "/api/business-hours":
             return self._business_hours(n)
+        if self.path == "/api/debug-logs":
+            return self._keep_debug_log(n)
         if self.path.startswith("/api/proposals/"):
             return self._move_proposal(n)
         if self.path.startswith(found_tasks.APP_PATH + "/"):
