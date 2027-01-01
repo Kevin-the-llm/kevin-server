@@ -129,11 +129,13 @@ class SettingUp(RoutineTest):
 
     def test_a_plain_reminder_is_sent_to_the_right_tool(self):
         for reminder in ("remind me to take my pills", "Please remind Sam and me to call Mom",
-                         "Reminder to water the plants", "remind me that the bins go out"):
+                         "Reminder to water the plants", "remind me that the bins go out",
+                         "tell me to drink water"):
             with self.subTest(reminder):
                 self.assertIn("create_errand", self.create(request=reminder))
         self.assertEqual(store.of("alex@x"), [])
-        for routine in ("remind me of my plans for the week",
+        for routine in ("remind me of my plans for the week", "remind me what to pack",
+                        "tell me what to wear", "tell me something fun to do",
                         "look at the week and remind me to pack what I need"):
             with self.subTest(routine):
                 self.assertIn("Set up", self.create(request=routine))

@@ -26,8 +26,12 @@ MIN_EVERY = 15           # minutes: everything else
 MAX_NOTE = 200
 MAX_REQUEST = 300
 MAX_LOOK_DAYS = 14
-# "Remind me to take my pills": a fixed sentence, with nothing to look up.
-ONLY_REMINDS = re.compile(r"(?i)(please\s+)?remind(er)?(\s+\S+){0,3}\s+(to|that)\b")
+# "Remind me to take my pills" or "tell me to drink water": a fixed sentence, with
+# nothing to look up. "Tell me what to wear" and "remind me what to pack" are not.
+ONLY_REMINDS = re.compile(
+    r"(?i)(please\s+)?"
+    r"(remind(er)?(\s+(?!what\b|which\b|how\b|where\b|when\b)\S+){0,3}|tell\s+\S+)"
+    r"\s+(to|that)\b")
 
 
 class Invalid(ValueError):
