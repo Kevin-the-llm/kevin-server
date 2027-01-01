@@ -5,7 +5,7 @@ quiet hours gets it at SUMMARY_HOUR (6). If the runner was down for hours, there
 is no summary that day: a "good morning" in the evening helps nobody.
 
 What: the weather, today's plans and today's reminders in the order of the
-day, then what comes up soon. With nothing to say, nothing is sent, and the
+day, then what comes up soon, then the email that needs them. With nothing to say, nothing is sent, and the
 weather alone counts only when it rains or freezes.
 
 Python writes every line. No model is asked, so nothing in a plan's title can
@@ -20,6 +20,7 @@ import datetime as dt
 import traceback
 
 import addons
+import email_lines
 import ha
 import nudges
 import plans
@@ -109,7 +110,8 @@ def write(person, now, shared):
     muted = store.mutes(person)
     things = _without_muted(todays + coming, muted)
     weather = _without_muted(weather, muted)
-    if not things and not (weather and is_weather_news):
+    emails = own_email(person, muted)
+    if not things and not emails and not (weather and is_weather_news):
         return ""
     shown, count_left = _short(weather + things)
     # Told here: the urgent nudges do not say the same thing again.
@@ -119,6 +121,8 @@ def write(person, now, shared):
     lines = [candidate["text"] for candidate in shown]
     if count_left:
         lines.append("And %d more." % count_left)
+    # After the cut, so that a full day can't push the email out.
+    lines += emails
     return "\n".join(lines)
 
 
@@ -147,6 +151,15 @@ def own_plans(person, now):
     answers = _safely(lambda: plans.ask_calendar(person, now.date()))
     found = [plan(answer.get("title"), answer.get("start"), now) for answer in answers]
     return [candidate for candidate in found if candidate]
+
+
+def own_email(person, muted):
+    """The lines about the email that needs this person. Muting a word of the
+    first line, like "email", drops them all."""
+    candidates = [{"text": line} for line in _safely(lambda: email_lines.read(person))]
+    if not _without_muted(candidates[:1], muted):
+        return []
+    return [candidate["text"] for candidate in _without_muted(candidates, muted)]
 
 
 def own_tasks(person, now):
