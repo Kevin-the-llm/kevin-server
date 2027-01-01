@@ -205,5 +205,70 @@ class KevinCalendar(SummaryTest):
         self.assertEqual(print_error.call_count, 1)
 
 
+class Email(SummaryTest):
+    ANSWER = {"count": 4, "threads": [{"from": "Dana", "what": "asked you a question"},
+                                      {"from": "School", "what": "Sign the form\nby Friday"}]}
+
+    def set_email(self, answer):
+        """What Kevin Email answers, and the requests it got."""
+        self.patch(summary.email_lines, "MAIL_URL", "http://mail:8080")
+        self.patch(os, "environ", {**os.environ, "MCP_TRUSTED_SECRET": "s"})
+        requests = []
+
+        def urlopen(request, timeout):
+            requests.append(request)
+            return io.BytesIO(json.dumps(answer).encode())
+        self.patch(summary.email_lines.urllib.request, "urlopen", urlopen)
+        return requests
+
+    def test_it_comes_last_and_asks_for_this_person(self):
+        self.set_house(events=[CAMPING])
+        requests = self.set_email(self.ANSWER)
+        summary.run({"alex@example.com"}, MORNING)
+        self.assertEqual(self.said("alex@example.com")[0].split("\n"), [
+            "Today: Sunny, 55 degrees", "4 PM: Camping", "4 emails need you",
+            "Dana: asked you a question", "School: Sign the form by Friday"])
+        self.assertEqual(requests[0].full_url, "http://mail:8080/v1/service/needs-you")
+        self.assertEqual(requests[0].get_header("X-user-email"), "alex@example.com")
+        self.assertEqual(requests[0].get_header("X-mcp-secret"), "s")
+
+    def test_email_alone_is_worth_a_message(self):
+        self.set_email({"count": 1, "threads": self.ANSWER["threads"][:1]})
+        summary.run({"alex"}, MORNING)
+        self.assertIn("1 email needs you\nDana: asked you a question", self.said("alex")[0])
+
+    def test_no_email_adds_nothing(self):
+        self.set_email({"count": 0, "threads": []})
+        self.assertEqual(summary.run({"alex"}, MORNING), 0)
+
+    def test_an_odd_answer_adds_nothing(self):
+        self.set_house(events=[CAMPING])
+        for answer in ([], {}, {"count": "many"}, {"count": 2, "threads": [{}]}):
+            with self.subTest(answer=answer):
+                self.set_email(answer)
+                self.assertNotIn("need", summary.write("alex", MORNING, []))
+
+    def test_a_full_day_does_not_push_it_out(self):
+        events = [{"summary": "Plan %d" % number, "start": "2026-11-14T16:00:00-06:00"}
+                  for number in range(12)]
+        self.set_house(events=events)
+        self.set_email(self.ANSWER)
+        summary.run({"alex"}, MORNING)
+        self.assertIn("more.\n4 emails need you", self.said("alex")[0])
+
+    def test_muting_email_drops_all_of_it(self):
+        self.set_house(events=[CAMPING])
+        self.set_email(self.ANSWER)
+        store.mute("alex", "email")
+        summary.run({"alex"}, MORNING)
+        self.assertNotIn("Dana", self.said("alex")[0])
+
+    def test_muting_a_name_drops_its_line(self):
+        self.set_email(self.ANSWER)
+        store.mute("alex", "dana")
+        summary.run({"alex"}, MORNING)
+        self.assertIn("4 emails need you\nSchool", self.said("alex")[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
