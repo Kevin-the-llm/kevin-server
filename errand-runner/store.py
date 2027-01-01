@@ -136,10 +136,14 @@ def log(owner, what, detail="", errand=None, t=None):
                   "VALUES (?,?,?,?,?)", (iso(t or now()), owner, errand, what, detail))
 
 
-def add(owner, e, state=LIVE):
+def add(owner, e, state=LIVE, first_run=None):
+    """Keeps an errand. Without `first_run`, a reminder runs at its time and
+    anything else at once."""
     eid = "e" + secrets.token_hex(5)
     t = now()
     first = e["params"]["at"] if e["kind"] == "remind" else iso(t)
+    if first_run is not None:
+        first = iso(first_run)
     with _lock, _db() as c:
         c.execute(
             "INSERT INTO errands(id, owner, kind, params, every, until, note, "
@@ -187,12 +191,13 @@ def set_state(eid, state):
         c.execute("UPDATE errands SET state=? WHERE id=?", (state, eid))
 
 
-def due(t=None):
+def due(t=None, routines=False):
+    """The errands to look at now, or the routines, which have their own loop."""
     t = iso(t or now())
     with _lock, _db() as c:
         return [_errand(r) for r in c.execute(
             "SELECT * FROM errands WHERE state=? AND next_run<=? "
-            "ORDER BY next_run", (LIVE, t))]
+            "AND (kind='routine')=? ORDER BY next_run", (LIVE, t, routines))]
 
 
 def ran(eid, result, memo, next_run, state=None):
