@@ -5,6 +5,7 @@ Run: python3 tests/test_errand_found_tasks.py
 """
 import datetime as dt
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,7 @@ class FoundTasks(unittest.TestCase):
             connection.execute("DELETE FROM activity")
         self.added = []
         self.keys = []
+        self.links = []
         self.problem = None
         self.now = NOW
         self.patch(tasks, "is_on", lambda: True)
@@ -44,8 +46,9 @@ class FoundTasks(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def add(self, person, title, day=None, key=None):
+    def add(self, person, title, day=None, key=None, links=None):
         self.keys.append(key)
+        self.links.append(links)
         if self.problem:
             raise self.problem
         self.added.append((person, title, day, key))
@@ -83,6 +86,34 @@ class FoundTasks(unittest.TestCase):
         self.assertEqual(self.waiting(), [])
         self.assertEqual(self.answer(found_id, True)[0], 404)
         self.assertEqual(len(self.added), 1)
+
+    def test_a_task_from_an_email_links_back_to_it(self):
+        link = {"url": "https://mail.example.com/#/email/m_12ab", "title": "The email it came from"}
+        with mock.patch.dict(os.environ, {"KEVIN_MAIL_URL": "https://mail.example.com"}):
+            self.find("Call the vet", "person", source_id="m_12ab")
+            self.answer(self.find(source_id="m_12ab")[1]["id"], True)
+            self.find("Buy milk", "person", source="text", source_id="m_12ab")
+            self.find("Feed the cat", "person", source_id="../m_12ab")
+            self.find("Water the plants", "person")
+        self.find("Wash the car", "person", source_id="m_12ab")
+        self.assertEqual(self.links, [[link], [link], [], [], [], []])
+        self.assertEqual(self.find("Sweep", source_id=5)[0], 400)
+
+    def test_an_older_database_gets_the_new_column(self):
+        older = os.path.join(tempfile.mkdtemp(), "older.db")
+        connection = sqlite3.connect(older)
+        connection.execute("CREATE TABLE found_tasks (id TEXT PRIMARY KEY, owner TEXT NOT NULL, "
+                           "title TEXT NOT NULL, day TEXT, source TEXT NOT NULL, "
+                           "state TEXT NOT NULL, created TEXT NOT NULL)")
+        connection.execute("INSERT INTO found_tasks VALUES ('f1', ?, 'Old one', NULL, 'email', "
+                           "'waiting', ?)", (ANN, store.iso(NOW)))
+        connection.commit()
+        connection.close()
+        with mock.patch.object(store, "DB", older):
+            store.init()
+            store.init()
+            self.assertEqual([found["title"] for found in self.waiting()], ["Old one"])
+            self.assertIsNone(store.found_tasks(ANN, NOW, ("waiting",))[0]["source_id"])
 
     def test_a_no_counts_for_the_next_messages_too(self):
         self.answer(self.find()[1]["id"], False)

@@ -139,10 +139,11 @@ def cancel_reminder(owner, reminder_id):
     _call_or_gone("DELETE", ERRANDS_URL + path, None, _as(owner))
 
 
-def add_task(owner, title, day, source, written_by):
-    """Hand over a to-do Kevin found -> its id, or None when the person has it
-    already, said no to it, has no Kevin Tasks, or has too many that wait."""
-    form = {"title": title, "date": day, "source": source, "written_by": written_by}
+def add_task(owner, title, day, item):
+    """Hand over a to-do Kevin found in an item -> its id, or None when the person
+    has it already, said no to it, has no Kevin Tasks, or has too many that wait."""
+    form = {"title": title, "date": day, "source": item["source"],
+            "source_id": item["source_id"], "written_by": item["written_by"]}
     try:
         return _call("POST", ERRANDS_URL + "/api/service/tasks", form, _as(owner))["id"]
     except urllib.error.HTTPError as problem:

@@ -33,12 +33,15 @@ def is_on():
     return bool(TASKS_URL and os.environ.get("MCP_TRUSTED_SECRET", ""))
 
 
-def add(person, title, day=None, key=None, time=None):
+def add(person, title, day=None, key=None, time=None, links=None):
     """Makes a task on top of the person's default list. Returns its id. The same
-    `key` again makes no second one. With a `time`, Kevin Tasks rings then."""
+    `key` again makes no second one. With a `time`, Kevin Tasks rings then. Each of
+    the `links` has a url and a title."""
     fields = {"title": title, "date": day}
     if time is not None:
         fields["time"] = time
+    if links:
+        fields["links"] = links
     task = _ask("POST", PATH, person, fields, key)
     return str(task["id"])
 

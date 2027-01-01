@@ -59,6 +59,7 @@ their own login in Kevin Email. This service can't send an email or read one.
 Kevin also finds to-dos in what the inbox reads. One in the person's own words goes
 to their list in Kevin Tasks at once. One in somebody else's words waits at
 `/api/found-tasks` for their yes in the Kevin app. Without `TASKS_URL` there are none.
+With `KEVIN_MAIL_URL` set, one from an email links back to that email.
 
 Kevin Maps knows where people go, so it has no way to the internet. When its map
 lacks a business's opening hours, it asks at `/api/business-hours`. Only the name
