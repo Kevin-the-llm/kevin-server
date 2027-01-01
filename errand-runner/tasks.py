@@ -54,8 +54,13 @@ def list_open(person, day):
 
 
 def list_with_time(person, first_day, last_day):
-    """Returns the open tasks with a time on these days. Kevin Tasks rings for each."""
-    return [task for task in _list_between(person, first_day, last_day) if task["time"]]
+    """Returns the open tasks with a time on these days. Kevin Tasks rings for each.
+    Somebody without an account there has none."""
+    try:
+        found = _list_between(person, first_day, last_day)
+    except Missing:
+        return []
+    return [task for task in found if task["time"]]
 
 
 def _list_between(person, first_day, last_day):

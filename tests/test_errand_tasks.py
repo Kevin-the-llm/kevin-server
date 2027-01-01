@@ -204,6 +204,8 @@ class Reminders(TasksTest):
         self.assertEqual(server.list_errands(ctx=self.ctx()),
                          "- %s@2026-11-14 [to-do]: Remind you at 2026-11-14 17:00: Call mom" % MILK)
         self.answers.clear()
+        self.assertEqual(server.list_errands(ctx=self.ctx()), "No errands are running.")
+        self.patch(tasks.urllib.request, "urlopen", mock.Mock(side_effect=OSError))
         self.assertIn("did not answer", server.list_errands(ctx=self.ctx()))
 
     def test_only_one_that_kevin_set_can_be_cancelled(self):
