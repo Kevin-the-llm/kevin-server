@@ -57,6 +57,12 @@ Emails work the same way. Kevin writes one, or says what an answer should say. I
 waits on a card in the Kevin app, and only the person's tap on Send sends it, with
 their own login in Kevin Email. This service can't send an email or read one.
 
+A person can also ask Kevin what their email says ("when does the plumber come?"). Kevin
+Email finds the emails, and the Kevin there, who has no tools, reads them. Only his short
+answer comes to the chat, with links to the emails it came from. It is off until
+`MAIL_ASK_PEOPLE` names who may ask. The chat's Kevin also searches the web, so turn it on
+only for people who are fine with both in one chat.
+
 Kevin also finds to-dos in what the inbox reads. One in the person's own words goes
 to their list in Kevin Tasks at once. One in somebody else's words waits at
 `/api/found-tasks` for their yes in the Kevin app. Without `TASKS_URL` there are none.
@@ -113,6 +119,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `SUMMARY_HOUR` | When the morning summary comes for a person without quiet hours, default `6`. Everybody else gets it when their quiet hours end |
 | `CALENDAR_ACTION_PEOPLE` | Comma-separated email addresses of the people whose calendar Kevin may change, through the Kevin app. Their phones need an app that knows proposals. Empty means nobody, and an owner's events go to Kevin's own calendar in Home Assistant |
 | `MAIL_ACTION_PEOPLE` | Comma-separated email addresses of the people Kevin may write emails for. Nothing is sent before their tap in the Kevin app, which must know these emails. Empty means nobody |
+| `MAIL_ASK_PEOPLE` | Comma-separated email addresses of the people who may ask Kevin in the chat what their email says. Needs `MAIL_URL`, and a tool timeout of 2 minutes in the chat server. Empty means nobody |
 | `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans are then in the morning summary and in Kevin's answer to "do I have plans today?", for each person who turned on Kevin's memory there |
 | `MAIL_URL` | Optional: Kevin Email's service in the cluster. The morning summary then says how many emails need the person, with up to three short lines. Only for people whose **Daily briefing** is on in Kevin Email |
 | `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, "remind me at 5" makes one with a time, and the morning summary has those of today |
