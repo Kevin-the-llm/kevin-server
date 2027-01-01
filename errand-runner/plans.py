@@ -66,7 +66,7 @@ def _read_calendar(person, call, query):
     answer = _get(address, person, secret)
     if not isinstance(answer, dict):
         return [], None
-    # A calendar from before 0.30 doesn't say it.
+    # An older Kevin Calendar does not say it.
     access = answer.get("access")
     found = answer.get("plans")
     if not isinstance(found, list):
