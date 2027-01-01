@@ -33,15 +33,18 @@ def is_on():
     return bool(TASKS_URL and os.environ.get("MCP_TRUSTED_SECRET", ""))
 
 
-def add(person, title, day=None, key=None, time=None, links=None):
+def add(person, title, day=None, key=None, time=None, links=None, rule=None):
     """Makes a task on top of the person's default list. Returns its id. The same
     `key` again makes no second one. With a `time`, Kevin Tasks rings then. Each of
-    the `links` has a url and a title."""
+    the `links` has a url and a title. With a `rule` like FREQ=WEEKLY;BYDAY=FR it
+    comes back after each time."""
     fields = {"title": title, "date": day}
     if time is not None:
         fields["time"] = time
     if links:
         fields["links"] = links
+    if rule is not None:
+        fields["rrule"] = rule
     task = _ask("POST", PATH, person, fields, key)
     return str(task["id"])
 
@@ -137,6 +140,8 @@ def write_line(task):
         words += " %s" % task["time"]
     if task["deadline"]:
         words += ", deadline %s" % task["deadline"]
+    if task.get("rrule"):
+        words += ", repeats"
     return "- %s) id: %s" % (words, listed_id(task))
 
 
