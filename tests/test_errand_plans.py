@@ -162,6 +162,12 @@ class WhenSomethingIs(PlansTest):
         self.assertTrue(self.requests[0].full_url.endswith("/v1/service/search?q=dentist"))
         self.assertEqual(self.requests[0].get_header("X-user-email"), "alex@x")
 
+    def test_a_long_answer_is_cut(self):
+        self.calendar = [{"title": "Piano", "start": "2026-12-05"}] * (plans.MOST_LISTED + 2)
+        said = self.find("piano").split("\n")
+        self.assertEqual(len(said), plans.MOST_LISTED + 2)
+        self.assertEqual(said[-1], "And 2 more.")
+
     def test_nothing_found_switched_off_and_away_are_different_answers(self):
         self.assertEqual(self.find("dentist"), plans.NO_MATCH % "dentist")
         self.access = "no_calendar"

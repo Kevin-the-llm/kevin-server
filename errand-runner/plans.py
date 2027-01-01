@@ -89,7 +89,10 @@ def find_by_words(person, words, now):
         return NO_CALENDAR
     if not found:
         return NO_MATCH % words
-    return "\n".join([MATCHES] + [_dated_line(event, now) for event in found])
+    lines = [_dated_line(event, now) for event in found[:MOST_LISTED]]
+    if len(found) > MOST_LISTED:
+        lines.append("And %d more." % (len(found) - MOST_LISTED))
+    return "\n".join([MATCHES] + lines)
 
 
 def _dated_line(event, now):
