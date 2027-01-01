@@ -259,6 +259,16 @@ def activity_row(owner, n):
     return dict(row) if row else None
 
 
+def added_todo_row(owner, task_id):
+    """The row of a to-do that Kevin added for this owner and that is not undone,
+    or None."""
+    with _lock, _db() as c:
+        row = c.execute("SELECT n, at, errand, what, detail FROM activity "
+                        "WHERE owner=? AND errand=? AND what='todo-added'",
+                        (owner, task_id)).fetchone()
+    return dict(row) if row else None
+
+
 def relabel(n, what):
     with _lock, _db() as c:
         c.execute("UPDATE activity SET what=? WHERE n=?", (what, n))

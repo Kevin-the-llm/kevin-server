@@ -166,6 +166,60 @@ class Tools(TasksTest):
         self.assertEqual(self.requests, [])
 
 
+class Reminders(TasksTest):
+    """"Remind me at 5" is a to-do with a time. Kevin Tasks rings for it."""
+
+    def setUp(self):
+        super().setUp()
+        with store._lock, store._db() as connection:
+            connection.execute("DELETE FROM errands")
+
+    def remind(self, email="alex@x"):
+        return server.create_errand(
+            "remind", {"at": "2026-11-15T17:00-06:00", "text": "Call mom"}, ctx=self.ctx(email))
+
+    def test_it_goes_to_kevin_tasks_and_not_to_the_kevin_app(self):
+        self.answers["POST", ""] = {"id": MILK}
+        rings_at = dt.datetime.fromisoformat("2026-11-15T17:00-06:00").astimezone()
+        said = self.remind(email="kid@x")
+        self.assertIn("Set up (id %s@%s)" % (MILK, rings_at.date()), said)
+        self.assertEqual(json.loads(self.requests[0].data), {
+            "title": "Call mom", "date": rings_at.date().isoformat(),
+            "time": rings_at.strftime("%H:%M")})
+        self.assertEqual(store.of("kid@x"), [])
+
+    def test_without_an_account_there_it_still_rings_in_the_kevin_app(self):
+        self.assertIn("Set up (id e", self.remind())
+        self.assertEqual([errand["kind"] for errand in store.of("alex@x")], ["remind"])
+
+    def test_a_service_that_is_down_sets_nothing_up(self):
+        self.answers["POST", ""] = 503
+        self.assertIn("Not set up", self.remind())
+        self.assertEqual(store.of("alex@x"), [])
+
+    def test_the_coming_ones_are_listed_with_the_errands(self):
+        self.answers["GET", "?from=2026-11-14&to=2027-01-13"] = {"tasks": [
+            make_task("Rung already", time="05:00"), make_task("No time"),
+            make_task("Call\nmom", time="17:00")]}
+        self.assertEqual(server.list_errands(ctx=self.ctx()),
+                         "- %s@2026-11-14 [to-do]: Remind you at 2026-11-14 17:00: Call mom" % MILK)
+        self.answers.clear()
+        self.assertIn("did not answer", server.list_errands(ctx=self.ctx()))
+
+    def test_only_one_that_kevin_set_can_be_cancelled(self):
+        listed_id = "%s@2026-11-15" % MILK
+        self.answers["DELETE", "/" + MILK] = {}
+        self.assertIn("Not stopped", server.cancel_errand(listed_id, ctx=self.ctx()))
+        self.assertEqual(self.requests, [])
+
+        self.answers["POST", ""] = {"id": MILK}
+        self.remind()
+        self.assertIn("Not stopped", server.cancel_errand(listed_id, ctx=self.ctx("sam@x")))
+        self.assertEqual(server.cancel_errand(listed_id, ctx=self.ctx()), "Stopped: Call mom")
+        self.assertEqual(self.requests[-1].method, "DELETE")
+        self.assertEqual(store.activity("alex@x")[0]["what"], "todo-undone")
+
+
 class Summary(TasksTest):
     def test_the_to_dos_of_today_and_the_late_ones(self):
         self.answers["GET", "?late=true"] = {"tasks": [make_task("Pay"), make_task("Form")]}

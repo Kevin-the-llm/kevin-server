@@ -1,7 +1,8 @@
 """plans.py -- what one person has on one day, when they ask Kevin in the chat.
 
 It looks in four places: their Kevin Calendar, Kevin's own calendar in Home
-Assistant (owners only), their reminders, and their memories with that date.
+Assistant (owners only), their reminders, and their memories with that date. With
+Kevin Tasks, the to-dos with a time count as reminders.
 
 A memory that still waits for the person's yes can hold somebody else's words,
 so the chat model only learns that there is one.
@@ -14,6 +15,7 @@ import urllib.request
 
 import ha
 import reminders
+import tasks
 import worker
 
 # Kevin Calendar's own service in the cluster. Unset: no plans from there.
@@ -24,6 +26,8 @@ MOST_LISTED = 30
 
 CALENDAR_IS_AWAY = ("The calendar did not answer, so plans can be missing. Tell the "
                     "person that.")
+TASKS_ARE_AWAY = ("The to-do list did not answer, so reminders can be missing. Tell the "
+                  "person that.")
 MEMORY_IS_AWAY = "The memories did not answer, so plans can be missing. Tell the person that."
 # Kevin Calendar gives the same empty answer for "no plans" and "not allowed".
 NOTHING_FOUND = ("Nothing found for %s. Only if the person says that a plan is missing: you see "
@@ -59,6 +63,11 @@ def describe_day(person, day, now, is_owner):
             if line not in lines:
                 lines.append(line)
     lines += _reminder_lines(person, day, now)
+    if tasks.is_on():
+        try:
+            lines += _task_reminder_lines(person, day)
+        except tasks.Unavailable:
+            problems.append(TASKS_ARE_AWAY)
 
     waiting_count = 0
     try:
@@ -123,6 +132,12 @@ def _reminder_lines(person, day, now):
         lines.append("- %s reminder: %s" % (rings_at.strftime("%H:%M"),
                                             _one_line(reminder["text"])))
     return lines
+
+
+def _task_reminder_lines(person, day):
+    """The open to-dos with a time on that day."""
+    return ["- %s reminder: %s" % (task["time"], _one_line(task["title"]))
+            for task in tasks.list_with_time(person, day, day)]
 
 
 def _memories_on(person, day):

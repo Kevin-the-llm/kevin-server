@@ -33,10 +33,13 @@ def is_on():
     return bool(TASKS_URL and os.environ.get("MCP_TRUSTED_SECRET", ""))
 
 
-def add(person, title, day=None, key=None):
+def add(person, title, day=None, key=None, time=None):
     """Makes a task on top of the person's default list. Returns its id. The same
-    `key` again makes no second one."""
-    task = _ask("POST", PATH, person, {"title": title, "date": day}, key)
+    `key` again makes no second one. With a `time`, Kevin Tasks rings then."""
+    fields = {"title": title, "date": day}
+    if time is not None:
+        fields["time"] = time
+    task = _ask("POST", PATH, person, fields, key)
     return str(task["id"])
 
 
@@ -47,7 +50,18 @@ def add_once(person, fields, key):
 
 def list_open(person, day):
     """Returns the open tasks of one day."""
-    query = urllib.parse.urlencode({"from": day.isoformat(), "to": day.isoformat()})
+    return _list_between(person, day, day)
+
+
+def list_with_time(person, first_day, last_day):
+    """Returns the open tasks with a time on these days. Kevin Tasks rings for each."""
+    return [task for task in _list_between(person, first_day, last_day) if task["time"]]
+
+
+def _list_between(person, first_day, last_day):
+    """Returns the open tasks with a date from the first to the last day."""
+    query = urllib.parse.urlencode({"from": first_day.isoformat(),
+                                    "to": last_day.isoformat()})
     return _ask("GET", PATH + "?" + query, person)["tasks"]
 
 
