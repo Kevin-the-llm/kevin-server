@@ -93,7 +93,7 @@ class TasksTest(unittest.TestCase):
 class Tools(TasksTest):
     def test_a_to_do_goes_into_the_persons_own_list(self):
         self.answers["POST", ""] = {"id": MILK}
-        said = server.add_todo(" Buy\nmilk ", "2026-11-15", ctx=self.ctx())
+        said = server.add_todo(" Buy\nmilk ", due_date="2026-11-15", ctx=self.ctx())
         self.assertIn("Buy milk", said)
         request = self.requests[0]
         self.assertEqual(json.loads(request.data), {"title": "Buy milk", "date": "2026-11-15"})
@@ -165,6 +165,21 @@ class Tools(TasksTest):
                 self.assertIn(said, (server.NOT_PROVEN, server.NOT_FOR_YOU))
         self.assertEqual(self.requests, [])
 
+    def test_a_to_do_gets_the_date_of_the_weekday_they_said(self):
+        self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
+        self.answers["POST", ""] = {"id": MILK}
+        for due_date, said_day, right in (("2026-11-18", "next Tuesday", "2026-11-17"),
+                                          ("", "Tuesday", "2026-11-17"),
+                                          ("", "today", "2026-11-14"),
+                                          ("2026-11-15", "tomorrow", "2026-11-15"),
+                                          ("", "", None)):
+            with self.subTest(due_date=due_date, said_day=said_day):
+                said = server.add_todo("Milk", said_day, due_date, ctx=self.ctx())
+                self.assertIn("Added", said)
+                self.assertEqual(json.loads(self.requests[-1].data).get("date"), right)
+        self.assertIn("not a real date",
+                      server.add_todo("Milk", "Tuesday", "2026-02-31", ctx=self.ctx()))
+
 
 class Reminders(TasksTest):
     """"Remind me at 5" is a to-do with a time. Kevin Tasks rings for it."""
@@ -187,6 +202,71 @@ class Reminders(TasksTest):
             "title": "Call mom", "date": rings_at.date().isoformat(),
             "time": rings_at.strftime("%H:%M")})
         self.assertEqual(store.of("kid@x"), [])
+
+    def set_up(self, at, said_day):
+        """The answer and the task that Kevin Tasks got. Today is a Saturday."""
+        self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
+        self.answers["POST", ""] = {"id": MILK}
+        said = server.create_errand(
+            "remind", {"text": "Call mom", "at": at}, said_day, ctx=self.ctx())
+        return said, json.loads(self.requests[-1].data)
+
+    def test_the_weekday_they_said_gives_the_date(self):
+        for at, said_day, right in (
+                ("2026-11-18T15:00", "next Tuesday", "2026-11-17"),
+                ("2025-11-18T15:00", "on Tuesday", "2026-11-17"),
+                ("2026-11-17T15:00", "next Tuesday", "2026-11-17"),
+                ("2026-11-15T20:00", "tonight", "2026-11-14"),
+                ("2026-11-15T00:30", "tonight at 12:30 am", "2026-11-15"),
+                ("2026-11-18T09:00", "the day after Tuesday", "2026-11-18"),
+                ("2026-11-20T09:00", "November 20", "2026-11-20"),
+                ("2026-11-15T09:00", "", "2026-11-15"),
+                ("2026-11-15T09:00", None, "2026-11-15")):
+            with self.subTest(at=at, said_day=said_day):
+                _said, task = self.set_up(at, said_day)
+                self.assertEqual(task["date"], right)
+                self.assertEqual(task["time"], at[11:])
+
+    def test_the_words_can_be_in_the_form(self):
+        self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
+        said = server.create_errand("remind", {
+            "text": "x", "said_day": "Tuesday", "at": "2026-11-18T15:00"}, ctx=self.ctx())
+        self.assertIn("That is Tuesday, November 17, 2026.", said)
+
+    def test_a_time_with_a_zone_moves_too(self):
+        at = dt.datetime(2026, 11, 18, 15, 0).astimezone().isoformat()
+        _said, task = self.set_up(at, "next Tuesday")
+        self.assertEqual((task["date"], task["time"]), ("2026-11-17", "15:00"))
+
+    def test_kevin_hears_the_day_and_when_he_counted_wrong(self):
+        said, _task = self.set_up("2026-11-18T15:00", "next Tuesday")
+        self.assertIn("2026-11-17 15:00", said)
+        self.assertIn("That is Tuesday, November 17, 2026. You counted wrong", said)
+        said, _task = self.set_up("2026-11-17T15:00", "next Tuesday")
+        self.assertNotIn("counted wrong", said)
+        said, _task = self.set_up("2026-11-14T17:00", "today")
+        self.assertNotIn("That is", said)
+
+    def test_a_bad_time_is_refused_with_a_weekday_too(self):
+        for at in ("Tuesday", "", None, "9999-12-31T23:00", "0001-01-01T00:00"):
+            with self.subTest(at=at):
+                said = server.create_errand(
+                    "remind", {"text": "x", "at": at}, "the 31st", ctx=self.ctx())
+                self.assertIn("Not set up", said)
+        self.assertIn("Not set up", server.create_errand("remind", "odd", ctx=self.ctx()))
+        self.assertEqual(self.requests, [])
+
+    def test_a_year_that_is_too_big_is_refused_and_not_a_crash(self):
+        said = server.create_errand(
+            "remind", {"text": "x", "at": "9999-12-31T12:00"}, "Monday", ctx=self.ctx())
+        self.assertIn("Not set up", said)
+
+    def test_without_an_account_the_weekday_is_right_too(self):
+        self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
+        said = server.create_errand(
+            "remind", {"text": "x", "at": "2026-11-18T15:00"}, "Tuesday", ctx=self.ctx())
+        self.assertIn("That is Tuesday, November 17, 2026.", said)
+        self.assertTrue(store.of("alex@x")[0]["params"]["at"].startswith("2026-11-17T15:00"))
 
     def test_without_an_account_there_it_still_rings_in_the_kevin_app(self):
         self.assertIn("Set up (id e", self.remind())
