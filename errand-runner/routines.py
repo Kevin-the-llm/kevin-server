@@ -91,15 +91,16 @@ def run_one(routine, now):
         return
     owner, params = routine["owner"], routine["params"]
     days, is_complete = look_ahead(owner, now, params["look_days"])
+    facts, has_all_facts = known_facts(owner)
     try:
-        message = write(params["request"], days, known_facts(owner), now)
+        message = write(params["request"], days, facts, now)
     except (OSError, ValueError, http.client.HTTPException):
         tries = (routine["memo"] or 0) + 1
         if tries < MOST_TRIES:
             store.ran(routine["id"], "waiting for the model", tries, now + TRY_AGAIN)
             return
         message = plain_message(days)
-    if not is_complete:
+    if not (is_complete and has_all_facts):
         message += "\n" + SOME_MISSING
     # The person can stop it while the model writes.
     if store.get(routine["id"])["state"] != store.LIVE:
@@ -177,16 +178,16 @@ def _weather_lines(periods, last_day):
 
 
 def known_facts(owner):
-    """What this person's and the household's memories say."""
-    facts = []
+    """(facts, is_complete): what this person's and the household's memories say."""
+    facts, is_complete = [], True
     for read in (lambda: worker.personal_facts(owner), worker.household_facts):
         try:
             facts += read()
         except (OSError, ValueError):
-            continue
+            is_complete = False
     # A filter for the crude tries only. The fence is that the model has no tools.
     safe_facts = [_one_line(fact) for fact in facts if injection_rules.scan(fact)[0] == 0]
-    return safe_facts[:MOST_MEMORIES]
+    return safe_facts[:MOST_MEMORIES], is_complete
 
 
 def write(request, days, facts, now):

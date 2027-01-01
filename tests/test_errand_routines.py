@@ -237,6 +237,12 @@ class WhatThePersonGets(RoutineTest):
         routines.run_due(SUNDAY_AT_FIVE)
         self.assertTrue(self.messages()[0].endswith(routines.SOME_MISSING))
 
+    def test_memories_that_are_away_are_said(self):
+        self.patch(routines.worker, "household_facts", mock.Mock(side_effect=OSError))
+        self.create()
+        routines.run_due(SUNDAY_AT_FIVE)
+        self.assertTrue(self.messages()[0].endswith(routines.SOME_MISSING))
+
     def test_it_waits_for_the_model_then_sends_the_plain_list(self):
         self.plans = {"2026-11-16": [{"title": "Piano", "start": "2026-11-16T15:00:00-06:00"}]}
         self.answer = OSError()
