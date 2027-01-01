@@ -48,9 +48,9 @@ def add_once(person, fields, key):
     _ask("POST", PATH, person, fields, key)
 
 
-def list_open(person, day):
-    """Returns the open tasks of one day."""
-    return _list_between(person, day, day)
+def list_open(person, day, last_day=None):
+    """Returns the open tasks of one day, or of all days up to `last_day`."""
+    return _list_between(person, day, last_day or day)
 
 
 def list_with_time(person, first_day, last_day):

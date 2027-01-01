@@ -51,8 +51,10 @@ def ask_calendar(person, day):
     return [plan for plan in found if isinstance(plan, dict)]
 
 
-def describe_day(person, day, now, is_owner):
-    """What the chat model reads about one day of this person."""
+def look_at_day(person, day, now, is_owner):
+    """(lines, waiting count, problems): what this person has on one day, how many
+    memories for it wait for their yes, and a sentence for each service that is
+    away."""
     lines, problems = [], []
     try:
         lines += _event_lines(ask_calendar(person, day), "title", now)
@@ -78,7 +80,12 @@ def describe_day(person, day, now, is_owner):
                 waiting_count += 1
     except (OSError, ValueError):
         problems.append(MEMORY_IS_AWAY)
+    return lines, waiting_count, problems
 
+
+def describe_day(person, day, now, is_owner):
+    """What the chat model reads about one day of this person."""
+    lines, waiting_count, problems = look_at_day(person, day, now, is_owner)
     said = lines[:MOST_LISTED]
     if len(lines) > MOST_LISTED:
         said.append("And %d more." % (len(lines) - MOST_LISTED))
