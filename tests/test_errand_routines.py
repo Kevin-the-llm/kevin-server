@@ -136,6 +136,10 @@ class SettingUp(RoutineTest):
         self.assertEqual(store.of("alex@x"), [])
         for routine in ("remind me of my plans for the week", "remind me what to pack",
                         "tell me what to wear", "tell me something fun to do",
+                        "tell me to bring a jacket if it is cold",
+                        "remind me to take an umbrella if it will rain",
+                        "remind me of events that need tickets",
+                        "remind me of anything to bring",
                         "look at the week and remind me to pack what I need"):
             with self.subTest(routine):
                 self.assertIn("Set up", self.create(request=routine))
