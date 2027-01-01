@@ -36,6 +36,7 @@ import apps
 import ask_inbox as inbox_questions
 import business
 import clock
+import debug_logs
 import discovery
 import effort
 import forecast
@@ -1023,6 +1024,24 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._send(502, {"error": "the web search did not answer"})
         return self._send(200, {"results": found})
 
+    def _keep_debug_log(self, n):
+        """POST /api/debug-logs: a log that the person read and sent from an
+        app. Open to every signed-in account: anybody's app can have a bug."""
+        account = self._account()
+        if not account:
+            return None
+        if n > debug_logs.MAX_BODY:
+            return self._send(413, {"error": "the log is too long"})
+        try:
+            name = debug_logs.keep(account, json.loads(self.rfile.read(n)))
+        except ValueError as x:
+            return self._send(400, {"error": str(x)})
+        except OSError as x:
+            print("debug log not kept: %s" % type(x).__name__, flush=True)
+            return self._send(500, {"error": "the log could not be kept"})
+        print("debug log kept: %s" % name, flush=True)
+        return self._send(200, {"ok": True})
+
     def _voice(self, path, n):
         """The voice doors: speech to words, words to speech, and the voice
         Kevin speaks in. Open to every signed-in account; nothing behind them
@@ -1224,6 +1243,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self._effort(n)
         if self.path == "/api/business-hours":
             return self._business_hours(n)
+        if self.path == "/api/debug-logs":
+            return self._keep_debug_log(n)
         if self.path.startswith("/api/proposals/"):
             return self._move_proposal(n)
         if self.path.startswith(found_tasks.APP_PATH + "/"):
