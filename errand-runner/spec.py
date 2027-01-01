@@ -26,6 +26,8 @@ MIN_EVERY = 15           # minutes: everything else
 MAX_NOTE = 200
 MAX_REQUEST = 300
 MAX_LOOK_DAYS = 14
+# "Remind me to take my pills": a fixed sentence, with nothing to look up.
+ONLY_REMINDS = re.compile(r"(?i)(please\s+)?remind(er)?(\s+\S+){0,3}\s+(to|that)\b")
 
 
 class Invalid(ValueError):
@@ -168,13 +170,17 @@ def validate(form, now=None, max_days=MAX_DAYS):
 def routine(request, time, weekdays, look_days):
     """A clean routine from the model's form, or Invalid. It has no end: it runs
     until the person stops it."""
+    checked_request = _text(request, "request", MAX_REQUEST)
+    if ONLY_REMINDS.match(checked_request):
+        raise Invalid("This is a reminder, not a routine. Call create_errand with kind "
+                      "remind, and say in 'repeats' when it comes back.")
     checked_time = schedule.read_time(time)
     if checked_time is None:
         raise Invalid("'time' must look like 17:00.")
     checked_weekdays = schedule.read_weekdays(weekdays)
     if checked_weekdays is None:
         raise Invalid("'weekdays' must be a list of names like Sunday.")
-    params = {"request": _text(request, "request", MAX_REQUEST),
+    params = {"request": checked_request,
               "time": checked_time, "weekdays": checked_weekdays,
               "look_days": int(_number(look_days, "look_days", 1, MAX_LOOK_DAYS))}
     return {"kind": "routine", "params": params, "every": 0, "until": "", "note": ""}

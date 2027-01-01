@@ -229,9 +229,10 @@ def create_routine(request: str, time: str, weekdays: list[str] | None = None,
     """Save a request that you do again and again at a set time, and send the
     person the result. Use it when they want to hear from you regularly about
     something you have to look up or write ("every Sunday at 5, give me a look at
-    the week", "each weekday at 7 tell me what to wear"). For a fixed sentence at
-    a set time ("remind me every Friday to take the bins out") it is the wrong
-    tool.
+    the week", "each weekday at 7 tell me what to wear"). Never use it when they
+    want to be reminded of something that they do themselves ("remind me every
+    weekday at 7 to take my pills"): that is create_errand with kind remind, also
+    when it repeats.
 
     When it runs you see only their calendar, to-dos, reminders, memories and the
     weather. You cannot search the web, read email or change anything then, so
