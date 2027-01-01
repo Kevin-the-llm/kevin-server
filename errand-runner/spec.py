@@ -62,7 +62,7 @@ def _url(v):
     return v
 
 
-def _when(v, name):
+def read_when(v, name):
     """A local datetime from an ISO string. A time with no zone is local to the
     server, which is the house, with the offset of that day: a clock change can
     come before it."""
@@ -105,7 +105,7 @@ def _calendar_soon(p, now):
 
 
 def _remind(p, now):
-    at = _when(p.get("at"), "at")
+    at = read_when(p.get("at"), "at")
     if at <= now:
         raise Invalid("'at' is in the past.")
     return {"at": at.isoformat(timespec="minutes"),
@@ -139,13 +139,13 @@ def validate(form, now=None, max_days=MAX_DAYS):
 
     if kind == "remind":
         every = 0
-        until = _when(params["at"], "at")
+        until = read_when(params["at"], "at")
     else:
         floor = MIN_WEB_EVERY if web else MIN_EVERY
         every = int(_number(form.get("every", floor), "every", 1, 7 * 24 * 60))
         every = max(every, floor)           # asking for faster is not an error
         if form.get("until"):
-            until = _when(form["until"], "until")
+            until = read_when(form["until"], "until")
         else:
             until = now + dt.timedelta(days=DEFAULT_DAYS)
         if until <= now:

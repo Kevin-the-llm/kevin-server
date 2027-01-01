@@ -7,6 +7,7 @@ import datetime as dt
 
 import re
 
+import proposals
 import push
 import spec
 import store
@@ -19,6 +20,69 @@ BEHIND = dt.timedelta(hours=12)
 # use up the room for what the person asks for.
 MAX_DAYS_BY_KEVIN = 400
 MAX_LIVE_BY_KEVIN = 200
+# Words with a time and no day, like "at 5 pm", "17:30" or "noon".
+ONLY_A_TIME = re.compile(
+    r"(at )?(\d{1,2}(:\d{2})?( ?[ap]\.?m\.?)?( o'clock)?|noon|midnight)")
+
+
+def on_said_day(params, said_day):
+    """(the form, what Kevin must hear about its day). The model often counts wrong
+    from "next Tuesday" to a date, so the date comes from the person's own words."""
+    if not isinstance(params, dict):
+        return params, ""
+    rings_at = spec.read_when(params.get("at"), "at")
+    given = rings_at.replace(tzinfo=None).isoformat(timespec="minutes")
+    # The model sometimes puts the words into the form.
+    said_day = str(said_day or params.get("said_day") or "")
+    try:
+        if ONLY_A_TIME.fullmatch(proposals.plain_words(said_day)):
+            right = next_such_time(given)
+        else:
+            right = move_to_said_day(given, said_day)
+    except OverflowError:
+        # A year like 9999. The check of the form refuses it.
+        return params, ""
+    return {**params, "at": right}, name_day(given, right)
+
+
+def next_such_time(given):
+    """"At 5 pm" is today while 5 pm is still to come, and else tomorrow. A later
+    day stays: then the model knows it from what was said before."""
+    now = store.now().replace(tzinfo=None)
+    rings_at = dt.datetime.fromisoformat(given)
+    tomorrow = now.date() + dt.timedelta(days=1)
+    if rings_at.date() not in (now.date(), tomorrow):
+        return given
+    day = now.date() if rings_at.time() > now.time() else tomorrow
+    return dt.datetime.combine(day, rings_at.time()).isoformat(timespec="minutes")
+
+
+def due_on_said_day(due_date, said_day):
+    """(the date of a to-do or None, what Kevin must hear about it)."""
+    names_a_day = proposals.weekday_in(said_day) or proposals.says_today(said_day)
+    if not due_date and not names_a_day:
+        return None, ""
+    # Only the words came: start at tomorrow, and move to the day they name.
+    tomorrow = store.now().date() + dt.timedelta(days=1)
+    right = move_to_said_day(due_date or tomorrow.isoformat(), said_day)
+    return right, name_day(due_date, right)
+
+
+def move_to_said_day(given, said_day):
+    """"2027-01-06T15:00" and "next Tuesday" -> "2027-01-05T15:00"."""
+    days = proposals.days_to_weekday(given, said_day)
+    return proposals.move_by_days(given, days)
+
+
+def name_day(given, right):
+    """The weekday and the date for Kevin to say. Today needs no date."""
+    correction = proposals.corrected(given, right)
+    if correction:
+        # Without this he sometimes sets a second one on the right day.
+        correction += " It is already on the right day, so do not set it again."
+    if right[:10] == store.now().date().isoformat():
+        return correction
+    return " That is %s.%s" % (proposals.weekday_and_date(right[:10]), correction)
 
 
 def for_phone(owner, now):
