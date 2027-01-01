@@ -9,6 +9,7 @@ import re
 
 import proposals
 import push
+import repeat_rules
 import spec
 import store
 
@@ -20,14 +21,19 @@ BEHIND = dt.timedelta(hours=12)
 # use up the room for what the person asks for.
 MAX_DAYS_BY_KEVIN = 400
 MAX_LIVE_BY_KEVIN = 200
+# A time in the words for a day, like "every Friday at 5".
+A_TIME = re.compile(r"\bat \d|\d ?[ap]\.?m\b|\d:\d\d|\b(noon|midnight)\b")
+# Words for the day that something which repeats begins.
+A_START = re.compile(r"\b(start\w*|begin\w*|from|after|next|tomorrow)\b")
 # Words with a time and no day, like "at 5 pm", "17:30" or "noon".
 ONLY_A_TIME = re.compile(
     r"(at )?(\d{1,2}(:\d{2})?( ?[ap]\.?m\.?)?( o'clock)?|noon|midnight)")
 
 
-def on_said_day(params, said_day):
+def on_said_day(params, said_day, rule=None):
     """(the form, what Kevin must hear about its day). The model often counts wrong
-    from "next Tuesday" to a date, so the date comes from the person's own words."""
+    from "next Tuesday" to a date, so the date comes from the person's own words. With
+    a `rule` of repeat_rules it is the first day by that rule."""
     if not isinstance(params, dict):
         return params, ""
     rings_at = spec.read_when(params.get("at"), "at")
@@ -38,11 +44,33 @@ def on_said_day(params, said_day):
         if ONLY_A_TIME.fullmatch(proposals.plain_words(said_day)):
             right = next_such_time(given)
         else:
-            right = move_to_said_day(given, said_day)
+            right = first_day(given, said_day, rule)
     except OverflowError:
         # A year like 9999. The check of the form refuses it.
         return params, ""
-    return {**params, "at": right}, name_day(given, right)
+    return {**params, "at": right}, name_day(given, right) + repeat_rules.say(rule)
+
+
+def first_day(given, said_day, rule):
+    """`given` on the day they said, or on the first day by the rule. "Every Monday
+    and Thursday" names two days, so there only the rule counts."""
+    if rule is None:
+        return move_to_said_day(given, said_day)
+    if not repeat_rules.names_weekdays(rule):
+        given = move_to_said_day(given, said_day)
+    now = store.now().replace(tzinfo=None)
+    first = repeat_rules.first_time(rule, dt.datetime.fromisoformat(given), now,
+                                    names_a_start(said_day, rule))
+    return first.isoformat(timespec="minutes")
+
+
+def names_a_start(said_day, rule):
+    """Whether the words hold a first day. In "every Friday" the weekday is the rule
+    itself. Without any words the model can know a start from what was said before."""
+    words = proposals.plain_words(said_day)
+    if not words or A_START.search(words) or proposals.A_DATE.search(words):
+        return True
+    return "BYDAY" not in rule and proposals.weekday_in(words) is not None
 
 
 def next_such_time(given):
@@ -57,8 +85,13 @@ def next_such_time(given):
     return dt.datetime.combine(day, rings_at.time()).isoformat(timespec="minutes")
 
 
-def due_on_said_day(due_date, said_day):
+def due_on_said_day(due_date, said_day, rule=None):
     """(the date of a to-do or None, what Kevin must hear about it)."""
+    if rule is not None:
+        # It has no time, so the whole of today still counts.
+        given = (due_date or store.now().date().isoformat()) + "T23:59"
+        right = first_day(given, said_day, rule)[:10]
+        return right, name_day(due_date, right) + repeat_rules.say(rule)
     names_a_day = proposals.weekday_in(said_day) or proposals.says_today(said_day)
     if not due_date and not names_a_day:
         return None, ""

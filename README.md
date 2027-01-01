@@ -40,8 +40,9 @@ is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
 gets the voice doors and its own reminders ("remind me at 5"). The app reads the
 coming reminders from `/api/reminders` and sets alarms on the phone. With
 `TASKS_URL` set, a reminder that a person asks for becomes a to-do with a time in
-Kevin Tasks, and Kevin Tasks rings for it. Somebody who never opened Kevin Tasks
-still gets it in the Kevin app.
+Kevin Tasks, and Kevin Tasks rings for it. "Remind me every Friday at 5" makes one
+that repeats (`repeat_rules.py`). That needs Kevin Tasks 0.17.0. Somebody who never
+opened Kevin Tasks still gets a reminder in the Kevin app, but none that repeats.
 
 When a person asks about a day, Kevin looks it up with `list_plans`: their Kevin
 Calendar, their reminders and their memories with that date. Of a plan that still

@@ -50,6 +50,7 @@ import proposals
 import push
 import quick
 import reminders
+import repeat_rules
 import spec
 import store
 import tasks
@@ -81,6 +82,13 @@ REMINDER_DAYS = 60
 # The most to-dos of one kind that list_tasks names.
 MOST_LISTED = 30
 
+# A yearly reminder can have its first time almost a year from now.
+MOST_DAYS_TO_REPEAT = 366
+
+NO_REPEAT = ("Not set up. Only Kevin Tasks can repeat, and this person has not opened "
+             "it yet. Tell them that. Do not set it up for one time instead.")
+USE_A_REMINDER = ("Not added. They said a time, and only a reminder rings then. Call "
+                  "create_errand with kind remind.")
 NOT_PROVEN = "Not allowed: this caller did not prove who it is."
 NOT_FOR_YOU = "Errands are not turned on for this account."
 ONLY_REMINDERS = ("Not set up. This account can have reminders (kind remind), but "
@@ -135,8 +143,9 @@ def proven(ctx):
 
 
 @mcp.tool()
-def create_errand(kind: str, params: dict, said_day: str = "", every: int = 60,
-                  until: str = "", note: str = "", ctx: Context = None) -> str:
+def create_errand(kind: str, params: dict, said_day: str = "", repeats: str = "",
+                  every: int = 60, until: str = "", note: str = "",
+                  ctx: Context = None) -> str:
     """Set up a background errand that watches something and tells the user
     when it happens. Use it when the user says "tell me when...", "let me know
     if...", "watch...", "remind me at...".
@@ -155,6 +164,11 @@ def create_errand(kind: str, params: dict, said_day: str = "", every: int = 60,
       remind          {"at": "2026-12-01T17:00", "text": "what to say"}
     said_day: only for remind. A copy of the user's own words for the day it
     rings, like "next Tuesday" or "January 6". Empty when they named no day.
+    repeats: only for a remind that comes back ("every Friday at 5"), and `at` is
+    then the first time. FREQ=DAILY, FREQ=WEEKLY;BYDAY=FR for every Friday,
+    FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR for every weekday, FREQ=WEEKLY;INTERVAL=2
+    for every other week, FREQ=MONTHLY;BYDAY=1MO for the first Monday of the
+    month, FREQ=MONTHLY;BYMONTHDAY=15, FREQ=YEARLY. Empty for one time.
     every: minutes between looks (web pages: 60 or more). until: optional end,
     like 2026-12-31T00:00. note: one short line shown with the result.
 
@@ -168,20 +182,26 @@ def create_errand(kind: str, params: dict, said_day: str = "", every: int = 60,
     is_owner = who in OWNERS
     if kind != "remind" and not is_owner:
         return ONLY_REMINDERS
-    about_day = ""
+    about_day, rule, max_days = "", None, spec.MAX_DAYS
     try:
         if kind == "remind":
-            params, about_day = reminders.on_said_day(params, said_day)
+            rule = repeat_rules.read(repeats, until)
+            params, about_day = reminders.on_said_day(params, said_day, rule)
+        if rule:
+            # Kevin Tasks keeps it, so the limit of an errand does not count.
+            max_days = MOST_DAYS_TO_REPEAT
         e = spec.validate({"kind": kind, "params": params, "every": every,
-                           "until": until, "note": note}, store.now())
+                           "until": until, "note": note}, store.now(), max_days)
     except spec.Invalid as x:
         store.log(who, "not-understood", str(x))
         return ("Not set up. %s Ask the user to say it again with the missing "
                 "detail." % x)
     if kind == "remind" and tasks.is_on():
-        answer = _remind_in_tasks(who, e, about_day)
+        answer = _remind_in_tasks(who, e, rule, about_day)
         if answer is not None:
             return answer
+    if rule:
+        return NO_REPEAT
     if store.count_live(who) >= spec.MAX_LIVE:
         return ("Not set up. This person already has %d errands, which is the "
                 "limit. One must be cancelled first." % spec.MAX_LIVE)
@@ -203,13 +223,14 @@ def create_errand(kind: str, params: dict, said_day: str = "", every: int = 60,
     return "Set up (id %s): %s%s %s%s" % (eid, spec.describe(e), extra, undo, about_day)
 
 
-def _remind_in_tasks(who, errand, about_day):
+def _remind_in_tasks(who, errand, rule, about_day):
     """Makes a reminder a to-do with a time in Kevin Tasks, which rings for it. None
     for a person who never opened Kevin Tasks: nothing would ring there."""
     rings_at = dt.datetime.fromisoformat(errand["params"]["at"])
     day, title = rings_at.date().isoformat(), errand["params"]["text"]
     try:
-        task_id = tasks.add(who, title, day, time=rings_at.strftime("%H:%M"))
+        task_id = tasks.add(who, title, day, time=rings_at.strftime("%H:%M"),
+                            rule=repeat_rules.write(rule))
     except tasks.Missing:
         return None
     except tasks.Unavailable as x:
@@ -251,7 +272,9 @@ def _task_reminder_lines(who):
             continue
         text = " ".join(task["title"].split())[:spec.MAX_NOTE]
         reminder = {"kind": "remind", "params": {"at": at, "text": text}}
-        lines.append("- %s [to-do]: %s" % (tasks.listed_id(task), spec.describe(reminder)))
+        lines.append("- %s [to-do]: %s.%s" % (
+            tasks.listed_id(task), spec.describe(reminder),
+            repeat_rules.describe_rule(task.get("rrule"))))
     return lines
 
 
@@ -289,11 +312,14 @@ def _cancel_task_reminder(who, listed_id):
 
 
 @mcp.tool()
-def add_todo(item: str, said_day: str = "", due_date: str = "",
+def add_todo(item: str, said_day: str = "", due_date: str = "", repeats: str = "",
              ctx: Context = None) -> str:
-    """Add one item to the to-do list. `said_day` is a copy of the user's own
+    """Add one item to the to-do list. Not for "remind me": that is
+    create_errand, which rings. `said_day` is a copy of the user's own
     words for its day, like "next Tuesday" or "January 6", or empty when they
-    named no day. `due_date` is that day, like 2026-12-01, or empty."""
+    named no day. `due_date` is that day, like 2026-12-01, or empty. `repeats`
+    is for one that comes back, like FREQ=WEEKLY;BYDAY=FR for every Friday, or
+    empty."""
     who, no = caller(ctx)
     if no:
         return no
@@ -302,12 +328,19 @@ def add_todo(item: str, said_day: str = "", due_date: str = "",
         return "Not added. The item is empty."
     if due_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due_date):
         return "Not added. 'due_date' must look like 2026-12-01."
+    if reminders.A_TIME.search(said_day.lower()):
+        return USE_A_REMINDER
     try:
-        due_date, about_day = reminders.due_on_said_day(due_date, said_day)
+        rule = repeat_rules.read(repeats)
+        due_date, about_day = reminders.due_on_said_day(due_date, said_day, rule)
+    except spec.Invalid as x:
+        return "Not added. %s" % x
     except (ValueError, OverflowError):
         return "Not added. 'due_date' is not a real date."
     if tasks.is_on():
-        return _add_task(who, item, due_date, about_day)
+        return _add_task(who, item, due_date, about_day, rule)
+    if rule:
+        return NO_REPEAT
     try:
         ha.add_todo(item, due_date)
     except ha.Unavailable as x:
@@ -316,10 +349,10 @@ def add_todo(item: str, said_day: str = "", due_date: str = "",
     return "Added to Kevin's to-do list: %s.%s" % (item, about_day)
 
 
-def _add_task(who, item, due_date, about_day):
+def _add_task(who, item, due_date, about_day, rule):
     """Adds an item to the person's own list in Kevin Tasks."""
     try:
-        task_id = tasks.add(who, item, due_date)
+        task_id = tasks.add(who, item, due_date, rule=repeat_rules.write(rule))
     except tasks.Unavailable as x:
         return "Not added. %s" % x
     # The id lets Undo remove this very task.
