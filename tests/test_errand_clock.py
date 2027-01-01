@@ -46,5 +46,33 @@ class Alarm(unittest.TestCase):
             self.assertTrue(clock.alarm(bad).startswith("Not"), bad)
 
 
+class CancelAndChange(unittest.TestCase):
+    def test_an_alarm_is_cancelled_by_its_time(self):
+        out = clock.cancel_alarm("7 am")
+        self.assertEqual(form(out), {"device": "clock", "do": "cancel_alarm",
+                                     "which": "time", "hour": 7, "minute": 0})
+        self.assertIn("7:00 am", out.splitlines()[1])
+
+    def test_an_alarm_without_a_time(self):
+        for which in ("only", "next", "all"):
+            self.assertEqual(form(clock.cancel_alarm(which)),
+                             {"device": "clock", "do": "cancel_alarm", "which": which})
+        self.assertEqual(form(clock.cancel_alarm(""))["which"], "only")
+        self.assertTrue(clock.cancel_alarm("the early one").startswith("Not"))
+
+    def test_an_alarm_moves(self):
+        out = clock.change_alarm("7 am", "7:30 pm")
+        self.assertEqual(form(out), {"device": "clock", "do": "change_alarm",
+                                     "old_hour": 7, "old_minute": 0,
+                                     "hour": 19, "minute": 30})
+        for old, new in (("", "7 am"), ("7 am", "later"), ("7 am", "7:00")):
+            self.assertTrue(clock.change_alarm(old, new).startswith("Not"), (old, new))
+
+    def test_a_running_timer_is_not_called_cancelled(self):
+        out = clock.cancel_timer()
+        self.assertEqual(form(out), {"device": "clock", "do": "cancel_timer"})
+        self.assertIn("can't stop one that is still running", out)
+
+
 if __name__ == "__main__":
     unittest.main()
