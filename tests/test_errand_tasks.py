@@ -279,7 +279,8 @@ class Reminders(TasksTest):
                  "2026-11-20"),
                 ("2026-11-16T08:00", "the first Monday", "FREQ=MONTHLY;BYDAY=1MO",
                  "2026-12-07"),
-                ("2027-06-03T08:00", "June 3", "FREQ=YEARLY", "2027-06-03")):
+                ("2027-06-03T08:00", "June 3", "FREQ=YEARLY", "2027-06-03"),
+                ("2028-02-29T08:00", "February 29", "FREQ=YEARLY", "2028-02-29")):
             with self.subTest(said_day=said_day):
                 _said, task = self.repeat(at, said_day, repeats)
                 self.assertEqual((task["date"], task["rrule"]), (day, repeats))

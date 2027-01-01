@@ -84,9 +84,6 @@ REMINDER_DAYS = 60
 # The most to-dos of one kind that list_tasks names.
 MOST_LISTED = 30
 
-# A yearly reminder can have its first time almost a year from now.
-MOST_DAYS_TO_REPEAT = 366
-
 NO_REPEAT = ("Not set up. Only Kevin Tasks can repeat, and this person has not opened "
              "it yet. Tell them that. Do not set it up for one time instead.")
 USE_A_REMINDER = ("Not added. They said a time, and only a reminder rings then. Call "
@@ -190,8 +187,9 @@ def create_errand(kind: str, params: dict, said_day: str = "", repeats: str = ""
             rule = repeat_rules.read(repeats, until)
             params, about_day = reminders.on_said_day(params, said_day, rule)
         if rule:
-            # Kevin Tasks keeps it, so the limit of an errand does not count.
-            max_days = MOST_DAYS_TO_REPEAT
+            # Kevin Tasks keeps it, so the limit of an errand does not count. The
+            # first February 29 can be years away.
+            max_days = repeat_rules.MOST_DAYS_TO_FIRST
         e = spec.validate({"kind": kind, "params": params, "every": every,
                            "until": until, "note": note}, store.now(), max_days)
     except spec.Invalid as x:
