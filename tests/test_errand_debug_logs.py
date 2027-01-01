@@ -59,6 +59,13 @@ class DebugLogs(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.folder)),
                          ["20260104-000000-aaaaaa.txt", newest])
 
+    def test_an_old_log_that_is_already_gone_does_no_harm(self):
+        with mock.patch.object(debug_logs, "MOST_KEPT", 1):
+            with mock.patch.object(debug_logs.os, "remove", side_effect=FileNotFoundError):
+                debug_logs.keep("kid@x", {"app": "Kevin Texts", "log": "first"})
+                debug_logs.keep("kid@x", {"app": "Kevin Texts", "log": "second"})
+        self.assertEqual(len(os.listdir(self.folder)), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

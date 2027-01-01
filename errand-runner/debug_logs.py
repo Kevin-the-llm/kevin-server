@@ -61,4 +61,7 @@ def _remove_old():
     """Deletes all but the newest logs. The names start with the time."""
     names = sorted(os.listdir(FOLDER))
     for name in names[:-MOST_KEPT]:
-        os.remove(os.path.join(FOLDER, name))
+        try:
+            os.remove(os.path.join(FOLDER, name))
+        except FileNotFoundError:
+            pass  # A log that came at the same time removed it first.
