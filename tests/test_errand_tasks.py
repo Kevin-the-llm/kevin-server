@@ -247,6 +247,7 @@ class Reminders(TasksTest):
         said, _task = self.set_up("2026-11-18T15:00", "next Tuesday")
         self.assertIn("2026-11-17 15:00", said)
         self.assertIn("That is Tuesday, November 17, 2026. You counted wrong", said)
+        self.assertIn("do not set it again", said)
         said, _task = self.set_up("2026-11-17T15:00", "next Tuesday")
         self.assertNotIn("counted wrong", said)
         said, _task = self.set_up("2026-11-14T17:00", "today")
@@ -279,7 +280,9 @@ class Reminders(TasksTest):
 
     def test_a_service_that_is_down_sets_nothing_up(self):
         self.answers["POST", ""] = 503
-        self.assertIn("Not set up", self.remind())
+        said = self.remind()
+        self.assertIn("Not set up", said)
+        self.assertNotIn("That is", said)
         self.assertEqual(store.of("alex@x"), [])
 
     def test_the_coming_ones_are_listed_with_the_errands(self):

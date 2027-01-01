@@ -77,6 +77,9 @@ def move_to_said_day(given, said_day):
 def name_day(given, right):
     """The weekday and the date for Kevin to say. Today needs no date."""
     correction = proposals.corrected(given, right)
+    if correction:
+        # Without this he sometimes sets a second one on the right day.
+        correction += " It is already on the right day, so do not set it again."
     if right[:10] == store.now().date().isoformat():
         return correction
     return " That is %s.%s" % (proposals.weekday_and_date(right[:10]), correction)

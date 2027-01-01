@@ -179,9 +179,9 @@ def create_errand(kind: str, params: dict, said_day: str = "", every: int = 60,
         return ("Not set up. %s Ask the user to say it again with the missing "
                 "detail." % x)
     if kind == "remind" and tasks.is_on():
-        answer = _remind_in_tasks(who, e)
+        answer = _remind_in_tasks(who, e, about_day)
         if answer is not None:
-            return answer + about_day
+            return answer
     if store.count_live(who) >= spec.MAX_LIVE:
         return ("Not set up. This person already has %d errands, which is the "
                 "limit. One must be cancelled first." % spec.MAX_LIVE)
@@ -203,7 +203,7 @@ def create_errand(kind: str, params: dict, said_day: str = "", every: int = 60,
     return "Set up (id %s): %s%s %s%s" % (eid, spec.describe(e), extra, undo, about_day)
 
 
-def _remind_in_tasks(who, errand):
+def _remind_in_tasks(who, errand, about_day):
     """Makes a reminder a to-do with a time in Kevin Tasks, which rings for it. None
     for a person who never opened Kevin Tasks: nothing would ring there."""
     rings_at = dt.datetime.fromisoformat(errand["params"]["at"])
@@ -217,8 +217,9 @@ def _remind_in_tasks(who, errand):
     # The id lets Undo and cancel_errand remove this very task.
     store.log(who, "todo-added", title, task_id)
     return ("Set up (id %s): %s. It is now on their to-do list, so do not add it there "
-            "again. The user can ask you to cancel it."
-            % (tasks.listed_id({"id": task_id, "date": day}), spec.describe(errand)))
+            "again. The user can ask you to cancel it.%s"
+            % (tasks.listed_id({"id": task_id, "date": day}), spec.describe(errand),
+               about_day))
 
 
 @mcp.tool()
