@@ -180,6 +180,26 @@ class Tools(TasksTest):
         self.assertIn("not a real date",
                       server.add_todo("Milk", "Tuesday", "2026-02-31", ctx=self.ctx()))
 
+    def test_a_to_do_can_repeat(self):
+        self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
+        self.answers["POST", ""] = {"id": MILK}
+        for due_date, repeats, right in (("", "FREQ=DAILY", "2026-11-14"),
+                                         ("", "FREQ=WEEKLY;BYDAY=FR", "2026-11-20"),
+                                         ("2026-11-20", "FREQ=WEEKLY;BYDAY=FR", "2026-11-20")):
+            with self.subTest(due_date=due_date, repeats=repeats):
+                said = server.add_todo("Trash", "", due_date, repeats, ctx=self.ctx())
+                self.assertIn("It repeats every", said)
+                task = json.loads(self.requests[-1].data)
+                self.assertEqual((task["date"], task["rrule"]), (right, repeats))
+        self.assertIn("Not added.", server.add_todo("Trash", "", "", "often", ctx=self.ctx()))
+
+    def test_a_to_do_with_a_time_must_be_a_reminder(self):
+        for said_day in ("every Friday at 5", "Friday 5pm", "tomorrow, 17:30", "at Noon"):
+            with self.subTest(said_day=said_day):
+                said = server.add_todo("Trash", said_day, "2026-11-20", ctx=self.ctx())
+                self.assertEqual(said, server.USE_A_REMINDER)
+        self.assertEqual(self.requests, [])
+
 
 class Reminders(TasksTest):
     """"Remind me at 5" is a to-do with a time. Kevin Tasks rings for it."""
@@ -231,6 +251,63 @@ class Reminders(TasksTest):
                 _said, task = self.set_up(at, said_day)
                 self.assertEqual(task["date"], right)
                 self.assertEqual(task["time"], at[11:])
+
+    def repeat(self, at, said_day, repeats, **more):
+        """Like set_up, for a reminder that comes back."""
+        self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
+        self.answers.setdefault(("POST", ""), {"id": MILK})
+        said = server.create_errand("remind", {"text": "Trash", "at": at}, said_day, repeats,
+                                    ctx=self.ctx(), **more)
+        return said, json.loads(self.requests[-1].data)
+
+    def test_one_that_repeats_gets_its_rule_and_its_first_day(self):
+        for at, said_day, repeats, day in (
+                ("2026-11-21T17:00", "every Friday", "FREQ=WEEKLY;BYDAY=FR", "2026-11-20"),
+                ("2026-11-17T17:00", "every Monday and Thursday", "FREQ=WEEKLY;BYDAY=MO,TH",
+                 "2026-11-16"),
+                ("2026-11-14T08:00", "every day", "FREQ=DAILY", "2026-11-15"),
+                ("2026-11-15T20:00", "every day at 8 pm", "FREQ=DAILY", "2026-11-14"),
+                ("2026-11-15T20:00", "every day from tomorrow", "FREQ=DAILY", "2026-11-15"),
+                ("2026-11-17T20:00", "every day, Monday first", "FREQ=DAILY", "2026-11-16"),
+                ("2026-11-20T20:00", "", "FREQ=DAILY", "2026-11-20"),
+                ("2026-11-27T17:00", "every Friday", "FREQ=WEEKLY;BYDAY=FR", "2026-11-20"),
+                ("2026-12-04T17:00", "every Friday starting December 4",
+                 "FREQ=WEEKLY;BYDAY=FR", "2026-12-04"),
+                ("2026-11-19T08:00", "every other Friday", "FREQ=WEEKLY;INTERVAL=2",
+                 "2026-11-20"),
+                ("2026-11-16T08:00", "the first Monday", "FREQ=MONTHLY;BYDAY=1MO",
+                 "2026-12-07"),
+                ("2027-06-03T08:00", "June 3", "FREQ=YEARLY", "2027-06-03")):
+            with self.subTest(said_day=said_day):
+                _said, task = self.repeat(at, said_day, repeats)
+                self.assertEqual((task["date"], task["rrule"]), (day, repeats))
+
+    def test_kevin_hears_how_it_repeats(self):
+        said, _task = self.repeat("2026-11-20T17:00", "every Friday", "FREQ=WEEKLY;BYDAY=FR")
+        self.assertIn("That is Friday, November 20, 2026. It repeats every Friday.", said)
+        said, task = self.repeat("2026-11-15T08:00", "every day", "FREQ=DAILY",
+                                 until="2026-12-01T00:00")
+        self.assertIn("It repeats every day until 2026-12-01.", said)
+        self.assertEqual(task["rrule"], "FREQ=DAILY;UNTIL=20261201")
+
+    def test_a_bad_rule_sets_nothing_up(self):
+        said = server.create_errand("remind", {"text": "x", "at": "2026-11-20T17:00"}, "",
+                                    "FREQ=HOURLY", ctx=self.ctx())
+        self.assertIn("Not set up. It can repeat by day, week, month or year only.", said)
+        self.assertEqual(self.requests, [])
+
+    def test_without_kevin_tasks_nothing_is_set_for_one_time_instead(self):
+        form = {"text": "x", "at": "2026-11-20T17:00"}
+        for url in ("http://tasks.invalid", ""):
+            self.patch(tasks, "TASKS_URL", url)
+            said = server.create_errand("remind", form, "", "FREQ=DAILY", ctx=self.ctx())
+            self.assertEqual(said, server.NO_REPEAT)
+        self.assertEqual(store.of("alex@x"), [])
+
+    def test_a_listed_one_says_that_it_repeats(self):
+        task = {**make_task("Trash", time="17:00"), "rrule": "FREQ=WEEKLY;BYDAY=FR"}
+        self.answers["GET", "?from=2026-11-14&to=2027-01-13"] = {"tasks": [task]}
+        self.assertIn("17:00: Trash. It repeats every Friday.", server.list_errands(ctx=self.ctx()))
 
     def test_the_words_can_be_in_the_form(self):
         self.patch(store, "now", lambda: dt.datetime(2026, 11, 14, 12, 0).astimezone())
@@ -290,7 +367,7 @@ class Reminders(TasksTest):
             make_task("Rung already", time="05:00"), make_task("No time"),
             make_task("Call\nmom", time="17:00")]}
         self.assertEqual(server.list_errands(ctx=self.ctx()),
-                         "- %s@2026-11-14 [to-do]: Remind you at 2026-11-14 17:00: Call mom" % MILK)
+                         "- %s@2026-11-14 [to-do]: Remind you at 2026-11-14 17:00: Call mom." % MILK)
         self.answers.clear()
         self.assertEqual(server.list_errands(ctx=self.ctx()), "No errands are running.")
         self.patch(tasks.urllib.request, "urlopen", mock.Mock(side_effect=OSError))
