@@ -111,6 +111,17 @@ class WhatIsListed(PlansTest):
             "- 15:00 reminder: Flute",
             "- From their memories: Dinner with Sam (Saturday, November 14, 2026, 7 PM)"])
 
+    def test_a_to_do_with_a_time_is_a_reminder(self):
+        self.patch(plans.tasks, "TASKS_URL", "http://tasks.invalid")
+        to_dos = mock.Mock(return_value=[{"time": "15:00", "title": "Flute"},
+                                         {"time": None, "title": "Milk"}])
+        self.patch(plans.tasks, "_list_between", to_dos)
+        said = self.ask()
+        self.assertIn("- 15:00 reminder: Flute", said)
+        self.assertNotIn("Milk", said)
+        to_dos.side_effect = plans.tasks.Unavailable
+        self.assertIn(plans.TASKS_ARE_AWAY, self.ask())
+
     def test_a_reminder_months_away_or_from_this_morning_is_listed(self):
         self.remind("2027-03-20T09:00:00-06:00", "Pack the tent")
         self.remind("2026-11-14T00:30:00-06:00", "Lock the door")

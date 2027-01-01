@@ -38,7 +38,10 @@ The errand runner's app API is different. The app sends the person's chat
 login, and the errand runner asks the chat server (`CHAT_URL`) whose login it
 is. Only keys listed in `ERRAND_OWNERS` get errands. Every signed-in account
 gets the voice doors and its own reminders ("remind me at 5"). The app reads the
-coming reminders from `/api/reminders` and sets alarms on the phone.
+coming reminders from `/api/reminders` and sets alarms on the phone. With
+`TASKS_URL` set, a reminder that a person asks for becomes a to-do with a time in
+Kevin Tasks, and Kevin Tasks rings for it. Somebody who never opened Kevin Tasks
+still gets it in the Kevin app.
 
 When a person asks about a day, Kevin looks it up with `list_plans`: their Kevin
 Calendar, their reminders and their memories with that date. Of a plan that still
@@ -109,7 +112,7 @@ Every setting is an environment variable. The defaults suit the Helm chart.
 | `CALENDAR_ACTION_PEOPLE` | Comma-separated email addresses of the people whose calendar Kevin may change, through the Kevin app. Their phones need an app that knows proposals. Empty means nobody, and an owner's events go to Kevin's own calendar in Home Assistant |
 | `MAIL_ACTION_PEOPLE` | Comma-separated email addresses of the people Kevin may write emails for. Nothing is sent before their tap in the Kevin app, which must know these emails. Empty means nobody |
 | `CALENDAR_URL` | Optional: Kevin Calendar's service in the cluster. Its plans are then in the morning summary and in Kevin's answer to "do I have plans today?", for each person who turned on Kevin's memory there |
-| `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, and the morning summary has those of today |
+| `TASKS_URL` | Optional: Kevin Tasks' service in the cluster. Kevin's to-dos then go to each person's own list there and no longer to Home Assistant, he can list to-dos and mark them done, "remind me at 5" makes one with a time, and the morning summary has those of today |
 | `MAPS_URL` | Optional: Kevin Maps' service in the cluster (0.31.0 or newer, with `KEVINMAPS_SERVICE_SECRET`). Kevin can then look up an address or a business, for each person who may use Kevin Maps. The Kevin app shows it as a card, and asks Kevin Maps itself for the route from the phone |
 | `HA_URL`, `HA_TOKEN` | Home Assistant and a long-lived token |
 | `WEB_GUARD_URL` | Optional: the web guard's address, like `http://web-guard:9210/mcp`. Kevin Maps can then ask for a business's opening hours (`/api/business-hours`). Only the name and town of the business go to the search engines |
