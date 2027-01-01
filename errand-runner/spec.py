@@ -16,12 +16,16 @@ An errand:
 import datetime as dt
 import re
 
+import schedule
+
 MAX_LIVE = 20            # live errands per person
 MAX_DAYS = 90            # no errand lives longer
 DEFAULT_DAYS = 30
 MIN_WEB_EVERY = 60       # minutes: a web page is looked at once an hour at most
 MIN_EVERY = 15           # minutes: everything else
 MAX_NOTE = 200
+MAX_REQUEST = 300
+MAX_LOOK_DAYS = 14
 
 
 class Invalid(ValueError):
@@ -161,9 +165,26 @@ def validate(form, now=None, max_days=MAX_DAYS):
             "until": until.isoformat(timespec="minutes"), "note": note}
 
 
+def routine(request, time, weekdays, look_days):
+    """A clean routine from the model's form, or Invalid. It has no end: it runs
+    until the person stops it."""
+    checked_time = schedule.read_time(time)
+    if checked_time is None:
+        raise Invalid("'time' must look like 17:00.")
+    checked_weekdays = schedule.read_weekdays(weekdays)
+    if checked_weekdays is None:
+        raise Invalid("'weekdays' must be a list of names like Sunday.")
+    params = {"request": _text(request, "request", MAX_REQUEST),
+              "time": checked_time, "weekdays": checked_weekdays,
+              "look_days": int(_number(look_days, "look_days", 1, MAX_LOOK_DAYS))}
+    return {"kind": "routine", "params": params, "every": 0, "until": "", "note": ""}
+
+
 def describe(e):
     """One plain sentence a person can check: what the errand will do."""
     p, k = e["params"], e["kind"]
+    if k == "routine":
+        return "%s: %s" % (schedule.describe(p["weekdays"], p["time"]), p["request"])
     if k == "remind":
         return "Remind you at %s: %s" % (p["at"].replace("T", " ")[:16], p["text"])
     what = {

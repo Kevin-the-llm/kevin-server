@@ -27,7 +27,7 @@ components:
         kind:
           type: string
           enum: [page_changed, number_crosses, weather, calendar_soon,
-                 remind]
+                 remind, routine]
         state:
           type: string
           enum: [live, waiting]
