@@ -8,6 +8,8 @@ about a second, with no model at all.
   * The weather at home, now or on a coming day: strict patterns below,
     answered from the forecast, with a card for the app (forecast.py).
   * A timer or an alarm on the phone: plain sentences only (quick_clock.py).
+  * Cancelling those, and the phone's flashlight, Do Not Disturb and screen
+    brightness: plain sentences only too (quick_phone.py).
   * Anything else goes to Home Assistant's OWN sentence matcher (its built-in
     Assist agent, no AI): "turn on the TV", "is the office light on", "add
     milk to the shopping list", "where is Ann". It only knows fixed sentence
@@ -30,6 +32,7 @@ import time
 import ha
 import quick_clock
 import quick_locked
+import quick_phone
 import quick_rewrite
 
 # --- words ---------------------------------------------------------------------
@@ -319,15 +322,17 @@ def answer_weather(text, forecast_now, weather_card=no_card):
 
 
 def answer_locked(text, forecast_now, weather_card=no_card):
-    """answer() for a phone that is locked: the weather, a timer or an alarm,
-    and the devices that quick_locked allows. None waits for the unlock."""
+    """answer() for a phone that is locked: the weather, timers and alarms, the
+    phone's own switches (most lock screens have those too), and the devices
+    that quick_locked allows. None waits for the unlock."""
     return answer(text, forecast_now, weather_card, ask_house=house_on_locked_phone)
 
 
 def answer(text, forecast_now, weather_card=no_card, ask_house=None):
-    """-> {"text", "kind": "weather"|"clock"|"home", "detail", "changed"?,
-    "form"?} or None. "form" is the clock app's step, as clock.py writes it, or
-    the weather card, as forecast.py writes it.
+    """-> {"text", "kind": "weather"|"clock"|"phone"|"home", "detail",
+    "changed"?, "form"?, "for_phone"?} or None. "form" is the phone's step, as
+    clock.py or phone.py writes it, or the weather card, as forecast.py writes
+    it. "for_phone" is True for steps that older apps don't know.
 
     `forecast_now()` gives weather.now()'s answer (or None), and
     `weather_card(day, days)` forecast.look()'s (or None). Home Assistant
@@ -345,6 +350,9 @@ def answer(text, forecast_now, weather_card=no_card, ask_house=None):
     if on_the_clock:
         on_the_clock["kind"] = "clock"
         return on_the_clock
+    on_the_phone = quick_phone.answer(text)
+    if on_the_phone:
+        return on_the_phone
     try:
         got = ask_house(t)
     except ha.Late:

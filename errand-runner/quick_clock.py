@@ -40,6 +40,8 @@ ALARM_PATTERNS = [
     re.compile(r"^(?P<wake>wake me(?: up)?) at " + _TIME + _PART_OF_DAY + "$"),
 ]
 
+WHOLE_TIME = re.compile("^" + _TIME + _PART_OF_DAY + "$")
+
 
 def clean(text):
     """Lower case, "6.30 p.m." as "6:30 pm", no other signs, no "hey Kevin"."""
@@ -118,6 +120,18 @@ def alarm_hour(match):
     if match.groupdict().get("wake"):
         return hour % 12
     return None
+
+
+def time_of_day(text):
+    """"7:30 pm" or "7 in the morning" -> "19:30" or "7:00", or None when it
+    is no time, or am or pm is unclear."""
+    match = WHOLE_TIME.match(text)
+    if not match:
+        return None
+    hour = alarm_hour(match)
+    if hour is None:
+        return None
+    return "%d:%02d" % (hour, int(match.group("minute") or 0))
 
 
 def done(answer):
