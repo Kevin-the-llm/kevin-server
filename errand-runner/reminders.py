@@ -20,6 +20,9 @@ BEHIND = dt.timedelta(hours=12)
 # use up the room for what the person asks for.
 MAX_DAYS_BY_KEVIN = 400
 MAX_LIVE_BY_KEVIN = 200
+# Words with a time and no day, like "at 5 pm", "17:30" or "noon".
+ONLY_A_TIME = re.compile(
+    r"(at )?(\d{1,2}(:\d{2})?( ?[ap]\.?m\.?)?( o'clock)?|noon|midnight)")
 
 
 def on_said_day(params, said_day):
@@ -30,18 +33,32 @@ def on_said_day(params, said_day):
     rings_at = spec.read_when(params.get("at"), "at")
     given = rings_at.replace(tzinfo=None).isoformat(timespec="minutes")
     # The model sometimes puts the words into the form.
-    said_day = said_day or params.get("said_day")
+    said_day = str(said_day or params.get("said_day") or "")
     try:
-        right = move_to_said_day(given, said_day)
+        if ONLY_A_TIME.fullmatch(proposals.plain_words(said_day)):
+            right = next_such_time(given)
+        else:
+            right = move_to_said_day(given, said_day)
     except OverflowError:
         # A year like 9999. The check of the form refuses it.
         return params, ""
     return {**params, "at": right}, name_day(given, right)
 
 
+def next_such_time(given):
+    """"At 5 pm" is today while 5 pm is still to come, and else tomorrow. A later
+    day stays: then the model knows it from what was said before."""
+    now = store.now().replace(tzinfo=None)
+    rings_at = dt.datetime.fromisoformat(given)
+    tomorrow = now.date() + dt.timedelta(days=1)
+    if rings_at.date() not in (now.date(), tomorrow):
+        return given
+    day = now.date() if rings_at.time() > now.time() else tomorrow
+    return dt.datetime.combine(day, rings_at.time()).isoformat(timespec="minutes")
+
+
 def due_on_said_day(due_date, said_day):
     """(the date of a to-do or None, what Kevin must hear about it)."""
-    said_day = str(said_day or "")
     names_a_day = proposals.weekday_in(said_day) or proposals.says_today(said_day)
     if not due_date and not names_a_day:
         return None, ""
@@ -53,7 +70,7 @@ def due_on_said_day(due_date, said_day):
 
 def move_to_said_day(given, said_day):
     """"2027-01-06T15:00" and "next Tuesday" -> "2027-01-05T15:00"."""
-    days = proposals.days_to_weekday(given, str(said_day or ""))
+    days = proposals.days_to_weekday(given, said_day)
     return proposals.move_by_days(given, days)
 
 
