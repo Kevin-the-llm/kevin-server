@@ -3,11 +3,16 @@
 One in the person's own words goes to their list in Kevin Tasks at once, and Undo
 in the Kevin app takes it back. One in somebody else's words waits here until the
 person says yes in the app, so that no stranger can put things on their list.
+
+A task from an email links back to it. Kevin Email knows by that link that the
+email has a task already.
 """
 import datetime as dt
+import os
 import re
 import uuid
 
+import discovery
 import proposals
 import store
 import tasks
@@ -15,6 +20,7 @@ import tasks
 PERSON, OTHERS = "person", "others"
 MAX_TITLE = 100
 MAX_WAITING = 20
+EMAIL = "email"
 # Two messages about one thing ask once, and a "no" counts for as long.
 ALIKE_FOR = dt.timedelta(days=3)
 WAITS_FOR = dt.timedelta(days=14)
@@ -75,14 +81,14 @@ def _ask_first(person, title, form):
     """Keeps a to-do until the person answers."""
     if len(_waiting(person)) >= MAX_WAITING:
         return 409, {"error": "too many to-dos wait for this person"}
-    found = store.new_found_task(title, form.get("date"), form["source"], store.WAITING)
+    found = _new_found_task(title, form, store.WAITING)
     store.keep_found_task(person, found)
     return 200, {"id": found["id"]}
 
 
 def _add_at_once(person, title, form):
     """Puts a to-do in the person's own words on their list."""
-    found = store.new_found_task(title, form.get("date"), form["source"], store.DONE)
+    found = _new_found_task(title, form, store.DONE)
     try:
         _add(person, found, _key_of_today(person, found))
     except tasks.Missing:
@@ -91,6 +97,12 @@ def _add_at_once(person, title, form):
         return 502, {"error": str(problem)}
     store.keep_found_task(person, found)
     return 200, {"id": found["id"]}
+
+
+def _new_found_task(title, form, state):
+    """The to-do in the inbox's form, not stored yet."""
+    return store.new_found_task(title, form.get("date"), form["source"], state,
+                                form.get("source_id"))
 
 
 def _problem_with(form):
@@ -106,6 +118,10 @@ def _problem_with(form):
     source = form.get("source")
     if not isinstance(source, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,29}", source):
         return "'source' must be an app's short name, like email"
+    # An older inbox sends none.
+    source_id = form.get("source_id")
+    if source_id is not None and not isinstance(source_id, str):
+        return "'source_id' must be the app's own id, as text"
     if form.get("written_by") not in (PERSON, OTHERS):
         return "'written_by' must be person or others"
     return None
@@ -121,9 +137,21 @@ def _key_of_today(person, found):
 
 def _add(person, found, key):
     """Puts it on the person's list. The same key again makes no second task."""
-    task_id = tasks.add(person, found["title"], found["day"], key)
+    task_id = tasks.add(person, found["title"], found["day"], key, links=_links_of(found))
     # The app's Undo reads the task's id in this row.
     store.log(person, "todo-added", found["title"], task_id)
+
+
+def _links_of(found):
+    """The link to the email that a to-do is from, as Kevin Email makes it
+    (link_to in its kevin_tasks.py). Other apps have no links yet."""
+    source_id = found["source_id"]
+    website = discovery.clean_address(os.environ.get("KEVIN_MAIL_URL", ""))
+    if found["source"] != EMAIL or website is None:
+        return []
+    if not source_id or not re.fullmatch(r"m_\w+", source_id, re.ASCII):
+        return []
+    return [{"url": "%s/#/email/%s" % (website, source_id), "title": "The email it came from"}]
 
 
 def _answer(person, found, keep):

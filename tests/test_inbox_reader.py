@@ -278,9 +278,9 @@ class FakeKevin:
         self.dropped.append(name)
         return True
 
-    def add_task(self, owner, title, day, source, written_by):
+    def add_task(self, owner, title, day, item):
         task_id = "k%d" % len(self.asked)
-        self.tasks[task_id] = (owner, title, day, source, written_by)
+        self.tasks[task_id] = (owner, title, day, item["source"], item["written_by"])
         return task_id
 
     def drop_waiting_task(self, owner, task_id):

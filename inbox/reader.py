@@ -319,8 +319,7 @@ def _hand_over_task(owner, item, task):
     day = ""
     if task["day"] is not None:
         day = task["day"].isoformat()
-    task_id = kevin.add_task(owner, task["title"], day or None, item["source"],
-                             item["written_by"])
+    task_id = kevin.add_task(owner, task["title"], day or None, item)
     if task_id is not None:
         store.remember_made(item, store.TASK, task_id, day, task["title"])
 
