@@ -1,5 +1,5 @@
 """clock -- Kevin sets a timer or an alarm in the clock app of the person's
-own phone.
+own phone, and cancels or changes an alarm there.
 
 Like music.py and maps.py: the server only checks the request and writes it
 in a fixed form on the first line of its answer, as JSON. The Kevin app reads
@@ -63,6 +63,12 @@ def parse_time(text):
     return hour, minute
 
 
+def time_in_words(hour, minute):
+    """(19, 5) -> "7:05 pm"."""
+    half = "am" if hour < 12 else "pm"
+    return "%d:%02d %s" % (hour % 12 or 12, minute, half)
+
+
 def alarm(time, label=""):
     """The answer for an alarm, or a refusal that starts with "Not"."""
     at = parse_time(time)
@@ -71,6 +77,57 @@ def alarm(time, label=""):
     label = _label(label)
     form = json.dumps({"device": "clock", "do": "alarm", "hour": at[0],
                        "minute": at[1], "label": label})
-    said = "%d:%02d %s" % (at[0] % 12 or 12, at[1], "am" if at[0] < 12 else "pm")
     return form + "\nThe clock app on this phone now has an alarm for %s%s." % (
-        said, (" (%s)" % label) if label else "")
+        time_in_words(*at), (" (%s)" % label) if label else "")
+
+
+# What the clock app is asked to cancel when no time is named. "only" cancels
+# the one alarm there is; with more of them the clock app lets the person pick.
+WHICH_ALARMS = {
+    "only": "your alarm. If you have more than one, pick it there",
+    "next": "your next alarm",
+    "all": "all your alarms",
+}
+
+
+def cancel_alarm(which="only"):
+    """The answer that cancels the alarm at a time ("7 am"), or "next", "all"
+    or "only". A refusal starts with "Not".
+
+    The clock app never tells Kevin what it did, so the words don't claim it."""
+    which = str(which or "only").strip().lower()
+    form = {"device": "clock", "do": "cancel_alarm", "which": which}
+    if which in WHICH_ALARMS:
+        said = WHICH_ALARMS[which]
+    else:
+        at = parse_time(which)
+        if not at:
+            return "Not cancelled. Give the time like 7:30 am, or say next or all."
+        form.update({"which": "time", "hour": at[0], "minute": at[1]})
+        said = "your %s alarm" % time_in_words(*at)
+    return json.dumps(form) + "\nI opened the clock app and asked it to cancel %s." % said
+
+
+def change_alarm(old_time, new_time):
+    """The answer that moves an alarm to another time, or a refusal that
+    starts with "Not". A phone's clock app can't move one, so the app sets the
+    new alarm and cancels the old one."""
+    old = parse_time(old_time)
+    new = parse_time(new_time)
+    if not old or not new:
+        return "Not changed. Give the old and the new time like 7:30 am."
+    if old == new:
+        return "Not changed. The old and the new time are the same."
+    form = json.dumps({"device": "clock", "do": "change_alarm",
+                       "old_hour": old[0], "old_minute": old[1],
+                       "hour": new[0], "minute": new[1]})
+    return form + ("\nI set an alarm for %s, and asked the clock app to cancel "
+                   "the one for %s." % (time_in_words(*new), time_in_words(*old)))
+
+
+def cancel_timer():
+    """The answer for "cancel the timer". Android lets no other app stop a
+    timer that still runs, so the clock app opens for that one tap."""
+    form = json.dumps({"device": "clock", "do": "cancel_timer"})
+    return form + ("\nI asked the clock app to stop a timer that rings. I can't stop "
+                   "one that is still running, so I opened your timers for that.")

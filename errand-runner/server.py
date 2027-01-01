@@ -46,6 +46,7 @@ import ha
 import maps
 import music
 import people
+import phone
 import places
 import plans
 import proposals
@@ -793,6 +794,60 @@ def set_alarm(time: str, label: str = "", ctx: Context = None) -> str:
     return clock.alarm(time, label)
 
 
+@mcp.tool()
+def cancel_alarm(which: str = "only", ctx: Context = None) -> str:
+    """Cancel an alarm in the clock app of the phone the user talks to you
+    from. `which` is the alarm's time like "7:00 am", or "next", "all", or
+    "only" when the user names none. After it, say its words in one short
+    sentence."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return clock.cancel_alarm(which)
+
+
+@mcp.tool()
+def change_alarm(old_time: str, new_time: str, ctx: Context = None) -> str:
+    """Move an alarm in the clock app of the phone the user talks to you from
+    to another time. Both times are like "6:30 am" or "19:00". Ask for the old
+    time when the user did not say it. After it, say its words in one short
+    sentence."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return clock.change_alarm(old_time, new_time)
+
+
+@mcp.tool()
+def cancel_timer(ctx: Context = None) -> str:
+    """Stop, cancel or change a timer on the phone the user talks to you from.
+    It stops a ringing timer, and opens the clock app for one that still runs.
+    After it, say its words in one or two short sentences."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return clock.cancel_timer()
+
+
+@mcp.tool()
+def control_phone(setting: str, value: str, ctx: Context = None) -> str:
+    """Change a setting of the phone the user talks to you from. `setting` is
+    "flashlight" or "do_not_disturb" with `value` "on" or "off", or
+    "brightness" (of the phone's screen, never a lamp) with "0" to "100", "up"
+    or "down". It can't do this later or for a while. After it, say its words
+    in one short sentence."""
+    if not proven(ctx):
+        return NOT_PROVEN
+    return phone.control(setting, value)
+
+
+def app_can_run(got, body):
+    """False when a quick answer has a step that the app which sent `body`
+    does not know."""
+    if got.get("for_phone"):
+        return body.get("phone") is True
+    if got["kind"] == "clock":
+        return body.get("clock") is True
+    return True
+
+
 MAX_PROPOSAL_BODY = 16 * 1024
 _logins = {}                    # token -> (owner, checked at)
 
@@ -993,8 +1048,7 @@ class Api(http.server.BaseHTTPRequestHandler):
                              lambda day, days: quick_weather_card(
                                  who, day, days,
                                  show_town=answer is quick.answer))
-        app_runs_clock = isinstance(body, dict) and body.get("clock") is True
-        if got and got["kind"] == "clock" and not app_runs_clock:
+        if got and not app_can_run(got, body):
             # An older app would say "timer set" and set nothing.
             got = None
         if not got:

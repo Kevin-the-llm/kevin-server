@@ -551,6 +551,17 @@ class Routes(unittest.TestCase):
         finally:
             server.quick.answer = real
 
+    def test_phone_steps_go_only_to_an_app_that_knows_them(self):
+        for path in ("/api/quick", "/api/quick/locked"):
+            old_app = b'{"text": "turn on the flashlight", "clock": true}'
+            new_app = b'{"text": "turn on the flashlight", "clock": true, "phone": true}'
+            status, raw = self.call("POST", path, "t-owner", old_app)
+            self.assertEqual((status, json.loads(raw)), (200, {"handled": False}))
+            status, raw = self.call("POST", path, "t-owner", new_app)
+            self.assertEqual((status, json.loads(raw)), (200, {
+                "handled": True, "text": "The flashlight is on.", "kind": "phone",
+                "form": '{"device": "phone", "do": "flashlight", "value": "on"}'}))
+
     def test_any_signed_in_account_can_ask_if_kevin_should_think(self):
         real = server.effort.should_think
         server.effort.should_think = lambda text: text != "good morning"
