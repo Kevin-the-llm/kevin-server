@@ -14,7 +14,7 @@ building the services themselves.
 
 | Folder | What it does | Port |
 | --- | --- | --- |
-| `errand-runner` | Errands ("tell me when..."), a morning summary, Home Assistant to-dos and calendar, quick house commands, weather, music, maps, the app finder, timers and alarms, the phone's flashlight, Do Not Disturb and brightness, speech in and out | 9500 (MCP), 9501 (app API) |
+| `errand-runner` | Errands ("tell me when..."), a morning summary, Home Assistant to-dos and calendar, quick house commands, weather, music, maps, the app finder, timers and alarms, the phone's flashlight, Do Not Disturb and brightness, calls to a contact, speech in and out | 9500 (MCP), 9501 (app API) |
 | `home-guard` | Passes Home Assistant's own MCP tools to the chat, with the to-do tools kept for owners | 9810 |
 | `image-mcp` | Pictures, picture edits and short videos with ComfyUI | 9300 |
 | `inbox` | The one door for what Kevin reads on his own: texts, email, events and chats | 9650 |

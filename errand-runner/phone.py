@@ -1,15 +1,20 @@
-"""phone -- Kevin changes a setting of the person's own phone: the flashlight,
-Do Not Disturb, and the brightness of the screen.
+"""phone -- Kevin changes a setting of the person's own phone (the flashlight,
+Do Not Disturb, and the brightness of the screen), or opens its phone app with
+a contact's number.
 
 Like clock.py: the server only checks the request and writes it in a fixed
 form on the first line of its answer, as JSON. The Kevin app reads only that
 line and changes the setting. The second line is plain words to pass on.
+
+The contacts never come here: the server knows only the name, and the app looks
+it up on the phone.
 """
 import json
 
 SWITCHES = {"flashlight": "The flashlight", "do_not_disturb": "Do Not Disturb"}
 BRIGHTNESS_STEPS = {"up": "I made the screen brighter.",
                     "down": "I made the screen dimmer."}
+LONGEST_NAME = 80               # the app refuses a longer one
 
 
 def _answer(setting, value, words):
@@ -43,3 +48,15 @@ def control(setting, value):
     if setting == "brightness":
         return _brightness(value)
     return "Not changed. I can change the flashlight, Do Not Disturb and the brightness."
+
+
+def call_contact(name):
+    """The answer for a contact to call, or a refusal that starts with "Not"."""
+    name = " ".join(str(name or "").split())
+    if not name:
+        return "Not done. Ask who to call."
+    if len(name) > LONGEST_NAME:
+        return "Not done. Give only the name, as it is in the contacts."
+    form = json.dumps({"device": "phone", "do": "call_contact", "name": name})
+    return (form + "\nI'm looking for %s in your contacts. If I find the number, "
+            "tap the call button to start the call." % name)
