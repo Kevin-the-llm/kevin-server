@@ -399,7 +399,8 @@ class Doors(unittest.TestCase):
                         {"source_id": 5}, {"change": "moved"}, {"written_by": None},
                         {"text": " "}, {"text": "x" * 20001}, {"sent_at": "soon"},
                         {"sent_at": "2026-12-26T17:00"}, {"sent_at": in_hours(48)},
-                        {"ends_at": in_hours(1)},
+                        {"ends_at": in_hours(1)}, {"text_ids": "s1.100"},
+                        {"text_ids": ["s1"]}, {"text_ids": ["s1.100&x=1"]}, {"text_ids": [1]},
                         {"starts_at": in_hours(2), "ends_at": in_hours(1)}):
             status, _ = self.call("POST", "/api/items", {**good, **changes})
             self.assertEqual(status, 400, changes)

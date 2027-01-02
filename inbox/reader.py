@@ -13,6 +13,7 @@ import answer
 import guard
 import item as items
 import kevin
+import link
 import store
 import timing
 import words
@@ -166,7 +167,8 @@ def _ask_about_fact(owner, item, fact):
     if name is None:
         name = kevin.add_memory(owner, fact, item["source"], item["written_by"])
     day, _clock = timing.date_in(fact)
-    store.remember_made(item, store.MEMORY, name, day, fact)
+    item_link = link.to_item(item, timing.without_date(fact))
+    store.remember_made(item, store.MEMORY, name, item_link, day, fact)
 
 
 def _name_from_before(owner, fact):
@@ -303,9 +305,10 @@ def _set_reminder(owner, item, reminder, now):
         return
     text = timing.sentence(reminder["plan"], reminder["day"], reminder["clock"],
                            rings_at, reminder["text"])
-    reminder_id = kevin.add_reminder(owner, rings_at, text, item)
+    item_link = link.to_item(item, reminder["plan"])
+    reminder_id = kevin.add_reminder(owner, rings_at, text, item, item_link)
     if reminder_id is not None:
-        store.remember_made(item, store.REMINDER, reminder_id,
+        store.remember_made(item, store.REMINDER, reminder_id, item_link,
                             reminder["day"].isoformat(), reminder["plan"])
         store.remember_text(owner, reminder_id, reminder["text"], now)
 
@@ -319,9 +322,10 @@ def _hand_over_task(owner, item, task):
     day = ""
     if task["day"] is not None:
         day = task["day"].isoformat()
-    task_id = kevin.add_task(owner, task["title"], day or None, item)
+    item_link = link.to_item(item, task["title"])
+    task_id = kevin.add_task(owner, task["title"], day or None, item, item_link)
     if task_id is not None:
-        store.remember_made(item, store.TASK, task_id, day, task["title"])
+        store.remember_made(item, store.TASK, task_id, item_link, day, task["title"])
 
 
 def _is_double(owner, item, reminder):

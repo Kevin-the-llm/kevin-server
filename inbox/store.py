@@ -11,11 +11,10 @@
 Every call names the owner, and nobody else's row is ever returned.
 """
 import datetime as dt
+import json
 import os
 import sqlite3
 import threading
-
-import link
 
 DB = os.environ.get("INBOX_DB", "/data/inbox.db")
 KEEP_TEXT = dt.timedelta(days=7)
@@ -34,7 +33,7 @@ CREATE TABLE IF NOT EXISTS items (
   change TEXT NOT NULL, written_by TEXT NOT NULL, text TEXT NOT NULL,
   digest TEXT NOT NULL, sent_at TEXT NOT NULL, starts_at TEXT, ends_at TEXT,
   state TEXT NOT NULL, received_at TEXT NOT NULL,
-  tries INTEGER NOT NULL DEFAULT 0,
+  tries INTEGER NOT NULL DEFAULT 0, text_ids TEXT,
   PRIMARY KEY (owner, source, source_id));
 CREATE INDEX IF NOT EXISTS items_state ON items(state, received_at);
 CREATE TABLE IF NOT EXISTS switches (
@@ -105,6 +104,10 @@ def init():
         # Databases from before 0.3.62 have no links.
         if "link" not in columns:
             database.execute("ALTER TABLE made ADD COLUMN link TEXT")
+        columns = [row["name"] for row in database.execute("PRAGMA table_info(items)")]
+        # Databases from before 0.3.63 do not know which texts are in an item.
+        if "text_ids" not in columns:
+            database.execute("ALTER TABLE items ADD COLUMN text_ids TEXT")
 
 
 def switch(owner, source):
@@ -169,10 +172,11 @@ def keep(owner, item, digest, now, state=UNREAD):
         if row is None or not row["is_on"]:
             return False
         database.execute(
-            "INSERT OR REPLACE INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)",
+            "INSERT OR REPLACE INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)",
             (owner, item["source"], item["source_id"], item["change"],
              item["written_by"], item["text"], digest, _iso(item["sent_at"]),
-             _iso(item["starts_at"]), _iso(item["ends_at"]), state, _iso(now)))
+             _iso(item["starts_at"]), _iso(item["ends_at"]), state, _iso(now),
+             json.dumps(item["text_ids"])))
     return True
 
 
@@ -240,14 +244,14 @@ def mark_read(item):
             (READ, item["owner"], item["source"], item["source_id"], item["received_at"]))
 
 
-def remember_made(item, kind, ref, plan_day="", plan=""):
-    """Write down what came of an item, to take it back when the item changes."""
+def remember_made(item, kind, ref, link, plan_day="", plan=""):
+    """Write down what came of an item, to take it back when the item changes. `link`
+    opens the item."""
     with _Database() as database:
         database.execute(
             "INSERT INTO made(owner, source, source_id, kind, ref, plan_day, plan, link) "
             "VALUES (?,?,?,?,?,?,?,?)",
-            (item["owner"], item["source"], item["source_id"], kind, ref, plan_day, plan,
-             link.to_item(item)))
+            (item["owner"], item["source"], item["source_id"], kind, ref, plan_day, plan, link))
 
 
 def links_to_memories(owner):

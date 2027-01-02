@@ -122,11 +122,11 @@ def quiet_hours(owner):
     return hours["from"], hours["to"]
 
 
-def add_reminder(owner, at, text, item):
+def add_reminder(owner, at, text, item, link):
     """Set a reminder -> its id, or None when the errand runner will not take
     it: the person has too many, or it is more than a year ahead."""
     form = {"at": at.isoformat(timespec="minutes"), "text": text,
-            "source": item["source"], "link": link.to_item(item)}
+            "source": item["source"], "link": link}
     try:
         return _call("POST", ERRANDS_URL + "/api/service/reminders", form, _as(owner))["id"]
     except urllib.error.HTTPError as problem:
@@ -141,12 +141,12 @@ def cancel_reminder(owner, reminder_id):
     _call_or_gone("DELETE", ERRANDS_URL + path, None, _as(owner))
 
 
-def add_task(owner, title, day, item):
+def add_task(owner, title, day, item, link):
     """Hand over a to-do Kevin found in an item -> its id, or None when the person
     has it already, said no to it, has no Kevin Tasks, or has too many that wait."""
     form = {"title": title, "date": day, "source": item["source"],
             "source_id": item["source_id"], "written_by": item["written_by"],
-            "link": link.to_item(item)}
+            "link": link}
     try:
         return _call("POST", ERRANDS_URL + "/api/service/tasks", form, _as(owner))["id"]
     except urllib.error.HTTPError as problem:

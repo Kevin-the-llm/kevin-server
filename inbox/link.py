@@ -5,25 +5,29 @@ app, a browser opens the website of Kevin Email or Kevin Calendar. Texts are onl
 the phone, so they have no website.
 """
 import datetime as dt
+import json
 import os
 import re
 import urllib.parse
 
+import words
+
 EMAIL_ID = re.compile(r"m_\w+", re.ASCII)
 EVENT_ID = re.compile(r"[\w-]+", re.ASCII)
-# Kevin Texts names an item <chat>.<text>.<time>, with the phone's number for the chat.
-TEXT_ID = re.compile(r"(\d+)\..+", re.ASCII)
+# Kevin Texts names an item <chat>.<newest text>.<its time>, with the phone's own numbers.
+TEXTS_ID = re.compile(r"(\d+)\.([sm]\d+)\.(\d+)", re.ASCII)
 
 
-def to_item(item):
-    """The address of a stored item, or None when its app has none."""
+def to_item(item, about):
+    """The address of a stored item, or None when its app has none. An item can hold
+    many texts: then it is the address of the one that `about` came from."""
     source, source_id = item["source"], item["source_id"]
     if source == "email":
         return _to_email(source_id)
     if source == "calendar":
         return _to_event(source_id, item["starts_at"])
     if source == "text":
-        return _to_chat(source_id)
+        return _to_text(item, about)
     return None
 
 
@@ -44,12 +48,33 @@ def _to_event(event_id, starts_at):
     return "%s/#/event/%s/%d" % (website, event_id, milliseconds)
 
 
-def _to_chat(source_id):
-    """Kevin Texts opens the chat, not the one text in it."""
-    match = TEXT_ID.fullmatch(source_id)
+def _to_text(item, about):
+    """An older Kevin Texts ignores what comes after the "?", and opens the chat."""
+    match = TEXTS_ID.fullmatch(item["source_id"])
     if match is None:
         return None
-    return "kevintexts://thread/%s" % match.group(1)
+    chat, key, time = match.groups()
+    text_id = _text_about(item, about)
+    if text_id is not None:
+        key, time = text_id.split(".")
+    return "kevintexts://thread/%s?text=%s&time=%s" % (chat, key, time)
+
+
+def _text_about(item, about):
+    """The id of the first text that shares the most words with `about`, or None when
+    none does. An older Kevin Texts does not say which texts are in an item."""
+    text_ids = json.loads(item["text_ids"] or "[]")
+    # The first line says who the chat is with.
+    lines = item["text"].split("\n")[1:]
+    if len(lines) != len(text_ids):
+        return None
+    best_id, most_shared = None, 0
+    for text_id, line in zip(text_ids, lines):
+        _writer, _colon, said = line.partition(": ")
+        shared = len(words.words_of(about) & words.words_of(said))
+        if shared > most_shared:
+            best_id, most_shared = text_id, shared
+    return best_id
 
 
 def _website(setting):
