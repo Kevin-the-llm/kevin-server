@@ -10,6 +10,9 @@ NEW, CHANGED, DELETED = "new", "changed", "deleted"
 PERSON, OTHERS = "person", "others"
 MAX_TEXT = 20000
 MAX_ID = 200
+MAX_TEXT_IDS = 1000
+# A plain or a picture text, and its time in ms.
+TEXT_ID = re.compile(r"[sm]\d{1,18}\.\d{1,15}", re.ASCII)
 # A phone's clock can be a little ahead. More than this is a wrong time.
 CLOCK_ERROR = dt.timedelta(days=1)
 
@@ -30,7 +33,7 @@ def checked(form, sources, now):
         raise Invalid("'change' must be new, changed or deleted")
     item = {"source": source, "source_id": _source_id(form.get("source_id")),
             "change": change, "written_by": OTHERS, "text": "",
-            "sent_at": now, "starts_at": None, "ends_at": None}
+            "sent_at": now, "starts_at": None, "ends_at": None, "text_ids": []}
     if change == DELETED:
         return item
 
@@ -41,6 +44,8 @@ def checked(form, sources, now):
     item["sent_at"] = _time(form.get("sent_at"), "sent_at")
     if item["sent_at"] > now + CLOCK_ERROR:
         raise Invalid("'sent_at' is in the future")
+    if form.get("text_ids") is not None:
+        item["text_ids"] = _text_ids(form["text_ids"])
     if form.get("starts_at") is not None:
         item["starts_at"] = _time(form["starts_at"], "starts_at")
         item["ends_at"] = item["starts_at"]
@@ -57,6 +62,16 @@ def _source_id(value):
     """The app's own id for the item."""
     if not isinstance(value, str) or not re.fullmatch(r"[\x21-\x7e]{1,%d}" % MAX_ID, value):
         raise Invalid("'source_id' must be 1 to %d plain characters without spaces" % MAX_ID)
+    return value
+
+
+def _text_ids(value):
+    """Kevin Texts' names of the texts in the item, one for each line after the first."""
+    if not isinstance(value, list) or len(value) > MAX_TEXT_IDS:
+        raise Invalid("'text_ids' must be a list of at most %d" % MAX_TEXT_IDS)
+    for text_id in value:
+        if not isinstance(text_id, str) or not TEXT_ID.fullmatch(text_id):
+            raise Invalid("each of 'text_ids' must be like s12.1799510400000")
     return value
 
 

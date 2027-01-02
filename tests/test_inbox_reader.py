@@ -42,11 +42,12 @@ def local(day, hour, minute=0):
 NOW = local(FRIDAY, 12)
 
 
-def an_item(text, source="text", source_id="t1", written_by="others", starts_at=None):
+def an_item(text, source="text", source_id="t1", written_by="others", starts_at=None,
+            text_ids=()):
     ends_at = starts_at
     return {"source": source, "source_id": source_id, "change": "new",
             "written_by": written_by, "text": text, "sent_at": NOW,
-            "starts_at": starts_at, "ends_at": ends_at}
+            "starts_at": starts_at, "ends_at": ends_at, "text_ids": list(text_ids)}
 
 
 def a_fact(text, day="", time="", important=True):
@@ -245,6 +246,7 @@ class FakeKevin:
         self.asked = []
         self.saved = {}
         self.reminders = {}
+        self.reminder_links = []
         self.dropped = []
         self.tasks = {}
         self.answered_tasks = set()
@@ -280,7 +282,7 @@ class FakeKevin:
         self.dropped.append(name)
         return True
 
-    def add_task(self, owner, title, day, item):
+    def add_task(self, owner, title, day, item, _link):
         task_id = "k%d" % len(self.asked)
         self.tasks[task_id] = (owner, title, day, item["source"], item["written_by"])
         return task_id
@@ -294,13 +296,19 @@ class FakeKevin:
     def quiet_hours(self, owner):
         return QUIET
 
-    def add_reminder(self, owner, at, text, item):
+    def add_reminder(self, owner, at, text, item, link):
+        self.reminder_links.append(link)
         reminder_id = "e%d" % len(self.asked)
         self.reminders[reminder_id] = (owner, at, text, item["source"])
         return reminder_id
 
     def cancel_reminder(self, owner, reminder_id):
         self.reminders.pop(reminder_id, None)
+
+
+def stored(item):
+    """The item as the database gives it back."""
+    return dict(item, text_ids=json.dumps(item["text_ids"]))
 
 
 class Links(unittest.TestCase):
@@ -313,15 +321,36 @@ class Links(unittest.TestCase):
             for source, source_id, address in (
                     ("email", "m_12ab", "https://mail.example.com/#/email/m_12ab"),
                     ("calendar", "ab-12", "https://calendar.example.com/#/event/ab-12/1799510400000"),
+                    ("text", "7.m42.1799510400000",
+                     "kevintexts://thread/7?text=m42&time=1799510400000"),
                     ("text", "7.sms:42.1799510400000", "kevintexts://thread/7"),
                     ("chat", "c1", None), ("email", "../m_12ab", None),
                     ("calendar", "a/b", None), ("text", "t1", None)):
-                item = {"source": source, "source_id": source_id, "starts_at": starts_at}
-                self.assertEqual(link.to_item(item), address, source_id)
+                item = stored(an_item("Hi", source, source_id, starts_at=starts_at))
+                self.assertEqual(link.to_item(item, "Camping"), address, source_id)
+
+    def test_a_text_is_the_one_the_words_came_from(self):
+        text = ("Text messages with Dana.\nDana: Camping Saturday at 4\n"
+                "Me: I bring the tent\nDana: Can you buy milk?")
+        item = stored(an_item(text, source_id="9.s3.300", text_ids=("s1.100", "m2.200", "s3.300")))
+        for about, address in (
+                ("Camping", "kevintexts://thread/9?text=s1&time=100"),
+                ("Bring the tent", "kevintexts://thread/9?text=m2&time=200"),
+                ("Buy milk", "kevintexts://thread/9?text=s3&time=300"),
+                # A name before the colon is no word of the text.
+                ("Trip with Dana", "kevintexts://thread/9?text=s3&time=300")):
+            self.assertEqual(link.to_item(item, about), address, about)
+
+    def test_without_an_id_for_each_line_it_is_the_newest_text(self):
+        item = stored(an_item("Dana.\nDana: Camping at 4\nMe: Yes", source_id="9.s3.300",
+                              text_ids=("s1.100",)))
+        self.assertEqual(link.to_item(item, "Camping"), "kevintexts://thread/9?text=s3&time=300")
+        item["text_ids"] = None
+        self.assertEqual(link.to_item(item, "Camping"), "kevintexts://thread/9?text=s3&time=300")
 
     def test_without_a_website_there_is_no_link(self):
-        item = {"source": "email", "source_id": "m_12ab", "starts_at": None}
-        self.assertIsNone(link.to_item(item))
+        item = stored(an_item("Hi", "email", "m_12ab"))
+        self.assertIsNone(link.to_item(item, "Camping"))
 
 
 class Reading(unittest.TestCase):
@@ -366,9 +395,13 @@ class Reading(unittest.TestCase):
         self.assertNotIn("Ignore all previous", self.kevin.asked[0])
 
     def test_a_memory_links_to_the_text_it_is_from(self):
-        self.take(an_item(self.TEXT, source_id="7.sms:42.1799510400000"), self.CAMPING)
+        text = "Text messages with Dana.\nDana: Camping Saturday at 4\nDana: Sam is allergic to peanuts"
+        item = an_item(text, source_id="7.s42.200", text_ids=("s41.100", "s42.200"))
+        self.take(item, self.CAMPING)
         name = list(self.kevin.saved)[0]
-        self.assertEqual(store.links_to_memories("alex@x"), {name: "kevintexts://thread/7"})
+        self.assertEqual(store.links_to_memories("alex@x"),
+                         {name: "kevintexts://thread/7?text=s42&time=200"})
+        self.assertEqual(self.kevin.reminder_links, ["kevintexts://thread/7?text=s41&time=100"])
         self.assertEqual(store.links_to_memories("sam@x"), {})
 
     def test_a_fact_that_is_known_is_not_saved_again(self):

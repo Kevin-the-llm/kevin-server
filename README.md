@@ -72,7 +72,7 @@ to their list in Kevin Tasks at once. One in somebody else's words waits at
 With `KEVIN_MAIL_URL` set, one from an email links back to that email.
 
 What Kevin makes on his own keeps its source and a link to it (`inbox/link.py`): the
-email, the event, or the chat in Kevin Texts. The Kevin app shows both, a push names the
+email, the event, or the one text in Kevin Texts. The Kevin app shows both, a push names the
 source, and `list_errands` tells them to Kevin, so that he doesn't guess.
 
 Kevin Maps knows where people go, so it has no way to the internet. When its map
