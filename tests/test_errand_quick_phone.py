@@ -89,6 +89,14 @@ class Settings(unittest.TestCase):
         self.assertIn("50%", phone.control("Brightness", "50%"))
         self.assertIn('"on"', phone.control("do not disturb", "ON"))
 
+    def test_a_contact_to_call(self):
+        form, words = phone.call_contact(" Anna\n work ").split("\n")
+        self.assertEqual(json.loads(form),
+                         {"device": "phone", "do": "call_contact", "name": "Anna work"})
+        self.assertIn("Anna work", words)
+        for bad in ("", " ", None, "a" * 81):
+            self.assertTrue(phone.call_contact(bad).startswith("Not"), bad)
+
 
 if __name__ == "__main__":
     unittest.main()
