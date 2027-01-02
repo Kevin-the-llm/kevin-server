@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "inbox"))
@@ -22,6 +23,7 @@ time.tzset()
 
 import answer  # noqa: E402
 import kevin  # noqa: E402
+import link  # noqa: E402
 import reader  # noqa: E402
 import store  # noqa: E402
 import timing  # noqa: E402
@@ -292,13 +294,34 @@ class FakeKevin:
     def quiet_hours(self, owner):
         return QUIET
 
-    def add_reminder(self, owner, at, text, source):
+    def add_reminder(self, owner, at, text, item):
         reminder_id = "e%d" % len(self.asked)
-        self.reminders[reminder_id] = (owner, at, text, source)
+        self.reminders[reminder_id] = (owner, at, text, item["source"])
         return reminder_id
 
     def cancel_reminder(self, owner, reminder_id):
         self.reminders.pop(reminder_id, None)
+
+
+class Links(unittest.TestCase):
+    SITES = {"KEVIN_MAIL_URL": "https://mail.example.com",
+             "KEVIN_CALENDAR_URL": "https://calendar.example.com/"}
+
+    def test_each_app_has_its_own_address(self):
+        starts_at = "2027-01-09T16:00:00+00:00"
+        with mock.patch.dict(os.environ, self.SITES):
+            for source, source_id, address in (
+                    ("email", "m_12ab", "https://mail.example.com/#/email/m_12ab"),
+                    ("calendar", "ab-12", "https://calendar.example.com/#/event/ab-12/1799510400000"),
+                    ("text", "7.sms:42.1799510400000", "kevintexts://thread/7"),
+                    ("chat", "c1", None), ("email", "../m_12ab", None),
+                    ("calendar", "a/b", None), ("text", "t1", None)):
+                item = {"source": source, "source_id": source_id, "starts_at": starts_at}
+                self.assertEqual(link.to_item(item), address, source_id)
+
+    def test_without_a_website_there_is_no_link(self):
+        item = {"source": "email", "source_id": "m_12ab", "starts_at": None}
+        self.assertIsNone(link.to_item(item))
 
 
 class Reading(unittest.TestCase):
@@ -341,6 +364,12 @@ class Reading(unittest.TestCase):
         self.assertEqual(self.state(), [("read", "")])
         self.assertIn("sleeping bag is at Dad's", self.kevin.asked[0])
         self.assertNotIn("Ignore all previous", self.kevin.asked[0])
+
+    def test_a_memory_links_to_the_text_it_is_from(self):
+        self.take(an_item(self.TEXT, source_id="7.sms:42.1799510400000"), self.CAMPING)
+        name = list(self.kevin.saved)[0]
+        self.assertEqual(store.links_to_memories("alex@x"), {name: "kevintexts://thread/7"})
+        self.assertEqual(store.links_to_memories("sam@x"), {})
 
     def test_a_fact_that_is_known_is_not_saved_again(self):
         said = json.dumps({"facts": [a_fact("The sleeping bag is at Dad's")], "reminders": []})

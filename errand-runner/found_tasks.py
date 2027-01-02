@@ -13,6 +13,7 @@ import re
 import uuid
 
 import discovery
+import found_in
 import proposals
 import store
 import tasks
@@ -102,7 +103,7 @@ def _add_at_once(person, title, form):
 def _new_found_task(title, form, state):
     """The to-do in the inbox's form, not stored yet."""
     return store.new_found_task(title, form.get("date"), form["source"], state,
-                                form.get("source_id"))
+                                form.get("source_id"), found_in.checked_link(form))
 
 
 def _problem_with(form):
@@ -199,4 +200,4 @@ def _words_of(title):
 def _public(found):
     """What the app gets."""
     return {"id": found["id"], "title": found["title"], "date": found["day"],
-            "source": found["source"]}
+            "source": found["source"], "link": found["link"]}

@@ -21,6 +21,7 @@ import os
 import urllib.parse
 import urllib.request
 
+import found_in
 import people
 import store
 
@@ -104,11 +105,26 @@ def reminder_tag(errand_id):
     return "reminder-" + errand["id"]
 
 
-def send(target, title, text, tag=""):
+def with_source(text, errand_id):
+    """(text, link) of a push. A reminder that Kevin set on his own says where
+    he found it, because the person does not know it."""
+    errand = store.get(errand_id) if errand_id else None
+    if errand is None or errand["kind"] != "remind":
+        return text, None
+    origin = found_in.of_reminder(errand)
+    words = found_in.words(origin["source"])
+    if words:
+        text += "\n%s." % words
+    return text, origin["link"]
+
+
+def send(target, title, text, tag="", link=None):
     req = urllib.request.Request(target["url"], data=text.encode(), method="POST")
     req.add_header("Title", title)
     if tag:
         req.add_header("Tags", tag)
+    if link:
+        req.add_header("Click", link)
     if target.get("user"):
         cred = "%s:%s" % (target["user"], target.get("password", ""))
         req.add_header("Authorization",
@@ -135,8 +151,9 @@ def deliver(sender=send):
                       row["errand"])
         else:
             try:
-                sender(topic_of(owner, topics), "Kevin", row["detail"],
-                       reminder_tag(row["errand"]))
+                text, link = with_source(row["detail"], row["errand"])
+                sender(topic_of(owner, topics), "Kevin", text,
+                       reminder_tag(row["errand"]), link)
                 store.log(owner, "pushed", row["detail"], row["errand"])
                 sent += 1
             except OSError as e:

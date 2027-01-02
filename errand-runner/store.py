@@ -55,7 +55,7 @@ CREATE INDEX IF NOT EXISTS proposals_owner ON proposals(owner, state);
 CREATE TABLE IF NOT EXISTS found_tasks (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, day TEXT,
   source TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL,
-  source_id TEXT);
+  source_id TEXT, link TEXT);
 CREATE INDEX IF NOT EXISTS found_tasks_owner ON found_tasks(owner, created);
 CREATE TABLE IF NOT EXISTS places (
   owner TEXT PRIMARY KEY, zip TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
@@ -86,14 +86,16 @@ def init():
     os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
     with _lock, _db() as c:
         c.executescript(SCHEMA)
-        _add_source_id(c)
+        _add_new_columns(c)
 
 
-def _add_source_id(c):
-    """found_tasks had no source_id before 0.3.49."""
+def _add_new_columns(c):
+    """found_tasks had no source_id before 0.3.49, and no link before 0.3.62."""
     columns = [row["name"] for row in c.execute("PRAGMA table_info(found_tasks)")]
     if "source_id" not in columns:
         c.execute("ALTER TABLE found_tasks ADD COLUMN source_id TEXT")
+    if "link" not in columns:
+        c.execute("ALTER TABLE found_tasks ADD COLUMN link TEXT")
 
 
 OWNER_TABLES = ("errands", "approvals", "sites", "activity", "told", "mutes",
@@ -493,11 +495,11 @@ def move_proposal(owner, seen, state, result=None):
 FOUND_TASK_DAYS_KEPT = 30
 
 
-def new_found_task(title, day, source, state, source_id=None):
+def new_found_task(title, day, source, state, source_id=None, link=None):
     """A to-do that Kevin found, not stored yet. `source_id` is the app's own id
-    for what he found it in."""
+    for what he found it in, and `link` opens that."""
     return {"id": str(uuid.uuid4()), "title": title, "day": day, "source": source,
-            "state": state, "created": iso(now()), "source_id": source_id}
+            "state": state, "created": iso(now()), "source_id": source_id, "link": link}
 
 
 def keep_found_task(owner, found):
@@ -505,9 +507,10 @@ def keep_found_task(owner, found):
     with _lock, _db() as c:
         c.execute("DELETE FROM found_tasks WHERE created < ?",
                   (iso(now() - dt.timedelta(days=FOUND_TASK_DAYS_KEPT)),))
-        c.execute("INSERT INTO found_tasks VALUES (?,?,?,?,?,?,?,?)",
+        c.execute("INSERT INTO found_tasks VALUES (?,?,?,?,?,?,?,?,?)",
                   (found["id"], owner, found["title"], found["day"], found["source"],
-                   found["state"], found["created"], found["source_id"]))
+                   found["state"], found["created"], found["source_id"],
+                   found["link"]))
 
 
 def found_tasks(owner, since, states):

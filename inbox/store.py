@@ -15,6 +15,8 @@ import os
 import sqlite3
 import threading
 
+import link
+
 DB = os.environ.get("INBOX_DB", "/data/inbox.db")
 KEEP_TEXT = dt.timedelta(days=7)
 KEEP_REMINDER = dt.timedelta(days=400)
@@ -41,7 +43,8 @@ CREATE TABLE IF NOT EXISTS switches (
 CREATE TABLE IF NOT EXISTS made (
   n INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
   source TEXT NOT NULL, source_id TEXT NOT NULL, kind TEXT NOT NULL,
-  ref TEXT NOT NULL, plan_day TEXT NOT NULL, plan TEXT NOT NULL);
+  ref TEXT NOT NULL, plan_day TEXT NOT NULL, plan TEXT NOT NULL,
+  link TEXT);
 CREATE TABLE IF NOT EXISTS reminder_texts (
   owner TEXT NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL,
   PRIMARY KEY (owner, ref));
@@ -98,6 +101,10 @@ def init():
     os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
     with _Database() as database:
         database.executescript(SCHEMA)
+        columns = [row["name"] for row in database.execute("PRAGMA table_info(made)")]
+        # Databases from before 0.3.62 have no links.
+        if "link" not in columns:
+            database.execute("ALTER TABLE made ADD COLUMN link TEXT")
 
 
 def switch(owner, source):
@@ -237,9 +244,19 @@ def remember_made(item, kind, ref, plan_day="", plan=""):
     """Write down what came of an item, to take it back when the item changes."""
     with _Database() as database:
         database.execute(
-            "INSERT INTO made(owner, source, source_id, kind, ref, plan_day, plan) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (item["owner"], item["source"], item["source_id"], kind, ref, plan_day, plan))
+            "INSERT INTO made(owner, source, source_id, kind, ref, plan_day, plan, link) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (item["owner"], item["source"], item["source_id"], kind, ref, plan_day, plan,
+             link.to_item(item)))
+
+
+def links_to_memories(owner):
+    """{name of a memory: link to the newest item that led to it}."""
+    with _Database() as database:
+        rows = database.execute(
+            "SELECT ref, link FROM made WHERE owner=? AND kind=? AND link IS NOT NULL "
+            "ORDER BY n", (owner, MEMORY)).fetchall()
+    return {row["ref"]: row["link"] for row in rows}
 
 
 def made_from(item):
