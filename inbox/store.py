@@ -105,7 +105,7 @@ def init():
         if "link" not in columns:
             database.execute("ALTER TABLE made ADD COLUMN link TEXT")
         columns = [row["name"] for row in database.execute("PRAGMA table_info(items)")]
-        # Databases from before 0.3.63 do not know which texts are in an item.
+        # Databases from before 0.3.64 do not know which texts are in an item.
         if "text_ids" not in columns:
             database.execute("ALTER TABLE items ADD COLUMN text_ids TEXT")
 

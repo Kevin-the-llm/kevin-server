@@ -323,6 +323,7 @@ class Links(unittest.TestCase):
                     ("calendar", "ab-12", "https://calendar.example.com/#/event/ab-12/1799510400000"),
                     ("text", "7.m42.1799510400000",
                      "kevintexts://thread/7?text=m42&time=1799510400000"),
+                    ("text", "7.sms:42.1799510400000", "kevintexts://thread/7"),
                     ("chat", "c1", None), ("email", "../m_12ab", None),
                     ("calendar", "a/b", None), ("text", "t1", None)):
                 item = stored(an_item("Hi", source, source_id, starts_at=starts_at))

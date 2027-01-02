@@ -15,7 +15,8 @@ import words
 EMAIL_ID = re.compile(r"m_\w+", re.ASCII)
 EVENT_ID = re.compile(r"[\w-]+", re.ASCII)
 # Kevin Texts names an item <chat>.<newest text>.<its time>, with the phone's own numbers.
-TEXTS_ID = re.compile(r"(\d+)\.([sm]\d+)\.(\d+)", re.ASCII)
+ITEM_ID = re.compile(r"(\d+)\.(.+)", re.ASCII)
+TEXT_ID = re.compile(r"([sm]\d+)\.(\d+)", re.ASCII)
 
 
 def to_item(item, about):
@@ -50,14 +51,15 @@ def _to_event(event_id, starts_at):
 
 def _to_text(item, about):
     """An older Kevin Texts ignores what comes after the "?", and opens the chat."""
-    match = TEXTS_ID.fullmatch(item["source_id"])
+    match = ITEM_ID.fullmatch(item["source_id"])
     if match is None:
         return None
-    chat, key, time = match.groups()
-    text_id = _text_about(item, about)
-    if text_id is not None:
-        key, time = text_id.split(".")
-    return "kevintexts://thread/%s?text=%s&time=%s" % (chat, key, time)
+    chat, newest_text_id = match.groups()
+    address = "kevintexts://thread/%s" % chat
+    text = TEXT_ID.fullmatch(_text_about(item, about) or newest_text_id)
+    if text is None:
+        return address
+    return "%s?text=%s&time=%s" % ((address,) + text.groups())
 
 
 def _text_about(item, about):
