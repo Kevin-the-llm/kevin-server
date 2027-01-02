@@ -32,9 +32,10 @@ CALENDAR_IS_AWAY = ("The calendar did not answer, so plans can be missing. Tell 
 TASKS_ARE_AWAY = ("The to-do list did not answer, so reminders can be missing. Tell the "
                   "person that.")
 MEMORY_IS_AWAY = "The memories did not answer, so plans can be missing. Tell the person that."
-CALENDAR_IS_OFF = ("You can't see their calendar, so never say that they have nothing planned. "
-                   "Tell the person to open Kevin Calendar, then Settings, and turn on "
-                   "\"Kevin's memory\". Then you can look.")
+CALENDAR_IS_OFF = ("NOT LOOKED: you are not allowed to see their calendar. Start your answer with "
+                   "\"I can't see your calendar.\" Then say: to let me look, open Kevin Calendar, "
+                   "then Settings, and turn on \"Kevin's memory\". Never say that an event was not "
+                   "found or that nothing is planned, and don't offer to add it: you don't know.")
 NO_CALENDAR = ("This person has no calendar in Kevin Calendar here, so there is nothing to search. "
                "Tell them that.")
 NOTHING_FOUND = ("Nothing found for %s. Only if the person says that a plan is missing: you see "
