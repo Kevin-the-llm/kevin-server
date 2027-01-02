@@ -49,6 +49,14 @@ components:
           type: [string, "null"]
           example: email
           description: The app that Kevin read it in, or null when the person asked for it.
+        link: {$ref: "#/components/schemas/FoundLink"}
+    FoundLink:
+      type: [string, "null"]
+      example: https://mail.example.com/#/email/m_12ab
+      description: >
+        Opens what Kevin read: an email, an event (/#/event/<id>/<start in
+        milliseconds>) or a chat in Kevin Texts (kevintexts://thread/<number>).
+        Null when there is no such address.
     FoundTask:
       type: object
       required: [id, title, date, source]
@@ -60,6 +68,7 @@ components:
           type: string
           example: email
           description: The app that Kevin read it in.
+        link: {$ref: "#/components/schemas/FoundLink"}
     Approval:
       type: object
       required: [id, question, host, errand]
@@ -84,6 +93,14 @@ components:
             expired, look-failed, not-understood, nudge, would-push, pushed,
             push-failed, push-skipped, todo-added, event-added, muted, unmuted
         detail: {type: string}
+        source:
+          type: [string, "null"]
+          description: For a reminder that Kevin set on his own, the app he read it in.
+        link:
+          type: [string, "null"]
+          description: >
+            Opens what Kevin read, or for "todo-added" the to-do in Kevin Tasks
+            (/#/task/<id>).
     Ok:
       type: object
       properties: {ok: {type: boolean}}

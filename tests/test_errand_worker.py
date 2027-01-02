@@ -12,12 +12,14 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "errand-runner"))
 os.environ["ERRAND_DB"] = os.path.join(tempfile.mkdtemp(), "t.db")
 os.environ["PUSH_TOPICS_FILE"] = os.path.join(tempfile.mkdtemp(), "push.json")
 
+import activity  # noqa: E402
 import checks  # noqa: E402
 import guard  # noqa: E402
 import push  # noqa: E402
@@ -279,7 +281,7 @@ class Push(unittest.TestCase):
         store.log("sam", "fired", "for sam")
         store.log("kid", "fired", "for nobody")
         sent = []
-        push.deliver(lambda target, title, text, tag: sent.append((target["url"], text)))
+        push.deliver(lambda target, title, text, tag, link: sent.append((target["url"], text)))
         self.assertEqual(sorted(sent), [("http://ntfy/alex-topic", "for alex"),
                                         ("http://ntfy/sam-topic", "for sam")])
         self.assertIn("push-skipped", what("kid"))
@@ -294,10 +296,36 @@ class Push(unittest.TestCase):
         worker.run_one(reminder)
         store.log("alex", "fired", "The page changed")
         sent = []
-        push.deliver(lambda target, title, text, tag: sent.append((text, tag)))
+        push.deliver(lambda target, title, text, tag, link: sent.append((text, tag)))
         self.assertEqual(sent, [
             ("Reminder: Take the bins out", "reminder-" + reminder["id"]),
             ("The page changed", "")])
+
+    def test_a_reminder_kevin_set_on_his_own_says_where_from(self):
+        push.DRY = False
+        with open(os.environ["PUSH_TOPICS_FILE"], "w") as f:
+            f.write('{"alex": {"url": "http://ntfy/alex-topic"}}')
+        link = "https://mail.example.com/#/email/m_12ab"
+        errand = spec.validate({"kind": "remind", "params": {
+            "at": (store.now() + dt.timedelta(minutes=5)).isoformat(),
+            "text": "Camp is on Monday."}}, store.now())
+        errand["params"].update(source="email", link=link)
+        worker.run_one(store.get(store.add("alex", errand)))
+        sent = []
+        push.deliver(lambda target, title, text, tag, link: sent.append((text, link)))
+        self.assertEqual(sent, [("Reminder: Camp is on Monday.\nFrom an email.", link)])
+        # The home screen shows the source on a line of its own.
+        self.assertEqual(
+            [(row["detail"], row["source"], row["link"])
+             for row in activity.for_app("alex") if row["what"] == "fired"],
+            [("Reminder: Camp is on Monday.", "email", link)])
+
+    def test_an_added_to_do_links_to_itself(self):
+        store.log("alex", "todo-added", "Buy milk", "task-1")
+        store.log("alex", "todo-added", "Buy eggs")
+        with mock.patch.dict(os.environ, {"KEVIN_TASKS_URL": "https://tasks.example.com"}):
+            links = [row["link"] for row in activity.for_app("alex")]
+        self.assertEqual(links, [None, "https://tasks.example.com/#/task/task-1"])
 
     def test_a_person_in_their_own_quiet_hours_waits(self):
         push.DRY = False
@@ -310,11 +338,11 @@ class Push(unittest.TestCase):
             store.log("alex", "fired", "for alex")
             store.log("sam", "fired", "for sam")
             sent = []
-            push.deliver(lambda target, title, text, tag: sent.append(text))
+            push.deliver(lambda target, title, text, tag, link: sent.append(text))
             self.assertEqual(sent, ["for alex"])
             self.assertEqual([r["detail"] for r in store.unpushed()], ["for sam"])
             store.clear_quiet_hours("sam")
-            push.deliver(lambda target, title, text, tag: sent.append(text))
+            push.deliver(lambda target, title, text, tag, link: sent.append(text))
             self.assertEqual(sent, ["for alex", "for sam"])
         finally:
             store.clear_quiet_hours("sam")

@@ -7,6 +7,7 @@ import datetime as dt
 
 import re
 
+import found_in
 import proposals
 import push
 import repeat_rules
@@ -17,6 +18,8 @@ import store
 AHEAD = dt.timedelta(days=7)
 # As long as ntfy keeps a message. A phone that was off still shows these.
 BEHIND = dt.timedelta(hours=12)
+# People ask in the chat about a reminder some days after it rang.
+RANG_LATELY = dt.timedelta(days=7)
 # Kevin's own reminders: a trip can be planned long ahead, and they do not
 # use up the room for what the person asks for.
 MAX_DAYS_BY_KEVIN = 400
@@ -127,8 +130,32 @@ def for_phone(owner, now):
         if now - BEHIND <= at <= now + AHEAD:
             found.append({"id": errand["id"], "at": errand["params"]["at"],
                           "text": errand["params"]["text"],
-                          "source": errand["params"].get("source")})
+                          **found_in.of_reminder(errand)})
     return sorted(found, key=_time_of)
+
+
+def rang_lately(owner, now):
+    """This person's reminders that rang in the last days."""
+    found = []
+    for errand in store.of(owner, (store.DONE,)):
+        if errand["kind"] != "remind":
+            continue
+        at = dt.datetime.fromisoformat(errand["params"]["at"])
+        if now - RANG_LATELY <= at <= now:
+            found.append(errand)
+    return found
+
+
+def origin_for_chat(errand):
+    """A sentence for Kevin on where a reminder came from."""
+    origin = found_in.of_reminder(errand)
+    if origin["source"] is None:
+        return " The user asked for it."
+    words = found_in.words(origin["source"]) or "From " + origin["source"]
+    sentence = " %s. You set it on your own; the user did not ask for it." % words
+    if origin["link"]:
+        sentence += " Link to it: %s" % origin["link"]
+    return sentence
 
 
 def on_day(owner, day, time_zone):
@@ -175,6 +202,7 @@ def _set_by_kevin(person, form):
     if store.count_live(person, by_kevin=True) >= MAX_LIVE_BY_KEVIN:
         return 409, {"error": "this person has too many reminders"}
     errand["params"]["source"] = source
+    errand["params"]["link"] = found_in.checked_link(form)
     errand_id = store.add(person, errand)
     store.log(person, "created", spec.describe(errand), errand_id)
     return 200, {"id": errand_id}

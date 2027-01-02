@@ -356,7 +356,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(status, 200)
         got = json.loads(raw)
         self.assertEqual([r["text"] for r in got], ["just rung", "first", "second"])
-        self.assertEqual(sorted(got[0]), ["at", "id", "source", "text"])
+        self.assertEqual(sorted(got[0]), ["at", "id", "link", "source", "text"])
         self.assertEqual(self.call("GET", "/api/reminders", "nobody")[0], 401)
 
     def service(self, method, path, form=None, person="guest@x", secret="s3cret"):
@@ -383,6 +383,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(status, 200)
         reminder = server.store.get(answer["id"])
         self.assertEqual((reminder["owner"], reminder["params"]["source"]), ("guest@x", "email"))
+        self.assertIsNone(reminder["params"]["link"])               # an older inbox
         self.assertEqual(server.store.count_live("guest@x"), 0)     # not one they asked for
         self.assertEqual(server.store.count_live("guest@x", by_kevin=True), 1)
 
@@ -391,6 +392,28 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.service("DELETE", path)[0], 200)
         self.assertEqual(self.service("DELETE", path)[0], 404)
         self.assertEqual(self.service("GET", "/api/service/quiet"), (200, {"from": 22, "to": 7}))
+
+    def test_kevin_can_look_up_where_a_reminder_came_from(self):
+        import datetime as dt
+        link = "https://mail.example.com/#/email/m_12ab"
+        at = server.store.now() + dt.timedelta(days=3)
+        form = {"at": at.isoformat(), "text": "Camp", "source": "email", "link": link}
+        from_email = self.service("POST", "/api/service/reminders", form, "owner.one@x")[1]["id"]
+        form["link"] = "javascript:alert(1)"
+        bad_link = self.service("POST", "/api/service/reminders", form, "owner.one@x")[1]["id"]
+        self.assertIsNone(server.store.get(bad_link)["params"]["link"])
+        line = server._errand_line(server.store.get(from_email), "rang")
+        self.assertIn("[rang]", line)
+        self.assertIn("From an email. You set it on your own", line)
+        self.assertIn(link, line)
+
+        server.store.set_state(from_email, server.store.DONE)
+        later = at + dt.timedelta(days=2)
+        rang = server.reminders.rang_lately("owner.one@x", later)
+        self.assertEqual([errand["id"] for errand in rang], [from_email])
+        self.assertEqual(server.reminders.rang_lately("owner.one@x", at + dt.timedelta(days=8)), [])
+        asked = {"params": {"at": at.isoformat(), "text": "Bins"}}
+        self.assertEqual(server.reminders.origin_for_chat(asked), " The user asked for it.")
 
     def test_the_service_doors_need_the_secret_and_a_right_form(self):
         for method, path in (("GET", "/api/service/quiet"), ("POST", "/api/service/reminders"),

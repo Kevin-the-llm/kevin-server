@@ -80,7 +80,8 @@ class FoundTasks(unittest.TestCase):
         found_id = self.find()[1]["id"]
         self.assertEqual(self.added, [])
         self.assertEqual(self.waiting(), [{"id": found_id, "title": "Send the form back",
-                                           "date": "2027-01-09", "source": "email"}])
+                                           "date": "2027-01-09", "source": "email",
+                                           "link": None}])
         self.assertEqual(self.answer(found_id, True)[0], 200)
         self.assertEqual(self.added, [(ANN, "Send the form back", "2027-01-09", found_id)])
         self.assertEqual(self.waiting(), [])

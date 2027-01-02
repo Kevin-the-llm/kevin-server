@@ -71,6 +71,10 @@ to their list in Kevin Tasks at once. One in somebody else's words waits at
 `/api/found-tasks` for their yes in the Kevin app. Without `TASKS_URL` there are none.
 With `KEVIN_MAIL_URL` set, one from an email links back to that email.
 
+What Kevin makes on his own keeps its source and a link to it (`inbox/link.py`): the
+email, the event, or the chat in Kevin Texts. The Kevin app shows both, a push names the
+source, and `list_errands` tells them to Kevin, so that he doesn't guess.
+
 Kevin Maps knows where people go, so it has no way to the internet. When its map
 lacks a business's opening hours, it asks at `/api/business-hours`. Only the name
 and town of the business go to the search engines, through the web guard.
@@ -225,6 +229,7 @@ saves nothing. Run it before an app is turned on, and after the model changes.
 | `OLLAMA_URL`, `READER_MODEL` | The reader's model. Use the chat's own model, so that only one is on the graphics card |
 | `MEMORY_URL`, `ERRANDS_URL` | The addresses of `memory-mcp` (port 9400) and of `errand-runner`'s app API (port 9501) |
 | `TZ` | The house's time zone, for the times of reminders |
+| `KEVIN_MAIL_URL`, `KEVIN_CALENDAR_URL` | Optional: the public addresses of Kevin Email and Kevin Calendar, for the links to what Kevin read |
 | `INBOX_DB` | The database file. Default `/data/inbox.db` |
 | `INBOX_SOURCES` | The apps that may send. Default `chat,text,email,calendar` |
 | `INBOX_SHARED_LOGINS` | Optional: email addresses of logins that several people use. The inbox keeps nothing for them |

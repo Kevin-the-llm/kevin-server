@@ -303,7 +303,7 @@ def _set_reminder(owner, item, reminder, now):
         return
     text = timing.sentence(reminder["plan"], reminder["day"], reminder["clock"],
                            rings_at, reminder["text"])
-    reminder_id = kevin.add_reminder(owner, rings_at, text, item["source"])
+    reminder_id = kevin.add_reminder(owner, rings_at, text, item)
     if reminder_id is not None:
         store.remember_made(item, store.REMINDER, reminder_id,
                             reminder["day"].isoformat(), reminder["plan"])

@@ -171,6 +171,13 @@ def set_switch(person, form):
     return 200, switches_of(person)
 
 
+def memories_of(person):
+    """This person's memories, each with the link to what Kevin read it in."""
+    links = store.links_to_memories(person)
+    return [{**memory, "link": links.get(memory["name"])}
+            for memory in kevin.all_memories(person)]
+
+
 def ask_memories(question, *arguments):
     """Ask memory-mcp -> (status, answer)."""
     if not kevin.MEMORY_URL:
@@ -269,7 +276,7 @@ class Api(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/held":
             return self._send(200, store.held(person))
         if self.path == MEMORIES:
-            return self._send(*ask_memories(kevin.all_memories, person))
+            return self._send(*ask_memories(memories_of, person))
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):

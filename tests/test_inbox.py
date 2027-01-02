@@ -140,7 +140,7 @@ class Memories(unittest.TestCase):
         return response.status, answer
 
     def test_the_login_says_whose_memories(self):
-        self.assertEqual(self.call("GET", "/api/memories"), (200, [{"name": "m1"}]))
+        self.assertEqual(self.call("GET", "/api/memories"), (200, [{"name": "m1", "link": None}]))
         self.assertEqual(FakeMemories.asked, [("GET", "/memories", "alex@x", "")])
 
     def test_yes_and_forget_are_passed_on(self):
